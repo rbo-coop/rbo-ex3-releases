@@ -1845,10 +1845,22 @@ if __name__=='__main__':
  _secret_run_ticks=[0,0,0]
  _secret_regen_ticks=[0,0,0]
  _secret_dead_notified=[False,False,False]
+ _secret_fob_clones=[None,None,None]
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
  _DOPPEL_ST8_PATCH=struct.pack('<8i',127,15,-1,-1,-1,-1,-1,-1)
+ # Exact boss-death FOB system calls in DOPPELGANGER.FOB & KAFRA.FOB:
+ #   437930(0x0a) = stop BGM, 437930(0x0b) = kill all enemies on screen,
+ #   437520(0x03) = 600-tick boss slow-mo, 437520(0x06) = set boss-defeated flag (0xb07a74).
+ # Changing the case ID (short at +4) to 99 hits the no-op default branch cleanly in player slots only.
+ _SECRET_BOSS_DEATH_TAIL=struct.pack('<14H',1,0,0,0,1,3,1,0,0,0,1,11,0,1)+struct.pack('<2H',0,2)
+ _SECRET_BOSS_DEATH_CALLS=(
+  (struct.pack('<4H',1,0,3,0)+_SECRET_BOSS_DEATH_TAIL+struct.pack('<3H',0,0x10,0)),
+  (struct.pack('<4H',1,0,6,0)+_SECRET_BOSS_DEATH_TAIL+struct.pack('<3H',0,0x10,0)),
+  (struct.pack('<4H',1,0,10,0)+_SECRET_BOSS_DEATH_TAIL+struct.pack('<3H',0,0x10,2)),
+  (struct.pack('<4H',1,0,11,0)+_SECRET_BOSS_DEATH_TAIL+struct.pack('<3H',0,0x10,2)),
+ )
  _SECRET_ACT_SKILL={
   14:{63:8,64:8,56:9,70:10,72:11,94:3,97:4},
   15:{68:8,96:9,70:10,75:11,57:11,90:3,93:4},
@@ -2001,17 +2013,53 @@ if __name__=='__main__':
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
-   if j not in ex3ui.data.SECRET_JOBS:continue
+   if j not in ex3ui.data.SECRET_JOBS:
+    cl=_secret_fob_clones[s]
+    if cl is not None:
+     old_h,buf_p,buf_cap=cl
+     if 0<=old_h<64 and bytes(u.mem_read(0x00aadce0+old_h*0x120,8))==b'__p_fob_':
+      u.mem_write(0x00aadce0+old_h*0x120,bytes(0x120))
+     _secret_fob_clones[s]=(None,buf_p,buf_cap)
+    continue
    cdata=0x22ebda0+s*0x734c
    cid=read(cdata+4)[0]
    p=ps[s]
    fob_h=read(cdata+0x6e94)[0]
    if 0<=fob_h<64 and ((j==14 and cid==68) or (j==15 and cid==117)):
+    cl=_secret_fob_clones[s]
+    already_cloned=bool(cl and cl[0]==fob_h and bytes(u.mem_read(0x00aadce0+fob_h*0x120,8))==b'__p_fob_')
     prog_ptr,prog_sz=read(0x00aadde4+fob_h*0x120,2)
-    if prog_ptr:
+    if prog_ptr and not already_cloned:
      try:
       scan_len=min(prog_sz,0x20000) if prog_sz else 0x12000
       blob=bytes(u.mem_read(prog_ptr,scan_len))
+      # Clone this player slot's FOB bytecode into a private FOB handle + buffer so Boss Doppelganger,
+      # Boss Kafra, NPC Kafra, and other co-op player slots keep their original unmodified FOBs!
+      old_h=cl[0] if cl else None
+      buf_p=cl[1] if cl else 0
+      buf_cap=cl[2] if cl else 0
+      new_h=None
+      if old_h is not None and 0<=old_h<64 and bytes(u.mem_read(0x00aadce0+old_h*0x120,8))==b'__p_fob_':
+       new_h=old_h
+      else:
+       for cand_h in range(63,-1,-1):
+        if read(0x00aadde4+cand_h*0x120)[0]==0:
+         new_h=cand_h;break
+      if new_h is not None:
+       need=max(prog_sz,scan_len,0x12000)
+       if not buf_p or buf_cap<need:
+        buf_p=heap_alloc(need,False);buf_cap=need
+       full_len=min(prog_sz,buf_cap) if prog_sz else scan_len
+       u.mem_write(buf_p,bytes(u.mem_read(prog_ptr,full_len)))
+       hdr_bytes=bytearray(u.mem_read(0x00aadce0+fob_h*0x120,0x120))
+       tag=f"__p_fob_{s}__\0".encode('ascii')
+       hdr_bytes[:len(tag)]=tag
+       u.mem_write(0x00aadce0+new_h*0x120,bytes(hdr_bytes))
+       put(0x00aadde4+new_h*0x120,buf_p)
+       put(0x00aaddfc+new_h*0x120,1)  # pinned: avoid double-free of shared fn_tbl/var_tbl on teardown
+       put(cdata+0x6e94,new_h)
+       _secret_fob_clones[s]=(new_h,buf_p,buf_cap)
+       prog_ptr=buf_p
       if j==14:
        # Fix Doppelganger Stage 8 glitch: neutralize L0[2000] SetEnemyParam(1) (40000 HP, gd=0, boss armor)
        # ONLY in this player slot's own FOB buffer. Boss Doppelganger (slot 10+) is untouched.
@@ -2019,6 +2067,16 @@ if __name__=='__main__':
        if off!=-1:
         u.mem_write(prog_ptr+off,_DOPPEL_ST8_PATCH)
         print(f"secret-fix: patched player slot {s+1} Doppelganger Stage 8 FOB @ +{hex(off)}")
+      # Neutralize boss-defeat FOB calls (slow-motion, enemy wipe, BGM stop, boss-defeated flag)
+      # ONLY in this player slot's FOB so secret characters die like normal playable characters.
+      bd_n=0
+      for bd_pat in _SECRET_BOSS_DEATH_CALLS:
+       bd_off=blob.find(bd_pat)
+       if bd_off!=-1:
+        u.mem_write(prog_ptr+bd_off+4,struct.pack('<H',99))
+        bd_n+=1
+      if bd_n:
+       print(f"secret-fix: neutralized {bd_n} boss-death FOB calls for slot {s+1} (job {j})")
       # Gate unlearned skills & stat moves natively inside this player slot's FOB command table
       # BEFORE 0x43bea0 runs set_command_check_data -> 0 SP drain, 0 startup animation, clean normal fallback.
       ridx=call(0x456790,s)
