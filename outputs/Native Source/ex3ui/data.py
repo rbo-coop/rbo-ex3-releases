@@ -260,12 +260,12 @@ SECRET_SKILLS = {
         Skill(5,  'Service Mastery', None, 'passive', None,   'Boosts Kafra cleaver, cart & boss skill damage (+3%/Lv).'),
         Skill(8,  'Cleaver Break',   None, 'active',  '236A', 'Massive spinning cleaver blast that cuts through foes ahead.'),
         Skill(9,  'Energy Bomb',     None, 'active',  '236B', 'Fires a devastating high-impact energy orb straight ahead.'),
-        Skill(3,  'Dry Branch',      None, 'active',  '623A', 'Throws a Dead Branch that erupts with chaotic monster energy.'),
+        Skill(3,  'Dry Branch',      None, 'active',  '623A', 'Throws two Dead Branches that burst into chaotic allied summons on impact.'),
         Skill(7,  'Storage Vigor',   None, 'passive', None,   'Passively accelerates Kafra HP and SP recovery.'),
         Skill(2,  'Express Service', None, 'passive', None,   'Keeps HP and SP regenerating while moving and dashing.'),
         Skill(10, 'Cart Slow',       None, 'active',  '22A',  'Drops a heavy Kafra shockwave that slows nearby enemies.'),
         Skill(11, 'Reign of Blades', None, 'active',  '22B',  'Rains a storm of blades down across the battlefield.'),
-        Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: shadow-step Dead Branch burst.'),
+        Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: invulnerable shadow vanish that summons two allied Kafra clones.'),
     )},
 }
 
@@ -575,8 +575,10 @@ MOVES = {
         move('d_thrust','Ground Thrust','air 22B','Dive downward from midair with a piercing sword slam.',AGI=20),
         move('d_counter','Auto Counter','A+B','Hold Z+X briefly to enter counter stance and parry attacks.',STR=20,DEX=10)),
     15: (
-        move('k_dash','Dash / Throw Cart','66','High-speed dash. Press 3+X to hurl a Kafra cart forward.'),
-        move('k_hammer','Hammer Fall','air 6B','Smash downward from midair with a heavy hammer swing.',STR=20),
+        move('k_spear','Spear Pierce','2B','Long-reach crouching spear thrust along the ground.'),
+        move('k_cart','Throw Cart','3B','Hurl a Kafra cart straight forward through enemies.'),
+        move('k_dash','Dash','66','High-speed forward dash.'),
+        move('k_hammer','Hammer Fall','air 6B','Smash downward from midair with a heavy hammer swing.'),
         move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.',INT=20,DEX=10)),
 }
 UNLOCKS = {job: tuple(sorted(_CHAIN + tuple(m for m in moves if m.stats),

@@ -1845,6 +1845,15 @@ if __name__=='__main__':
  _secret_run_ticks=[0,0,0]
  _secret_regen_ticks=[0,0,0]
  _secret_dead_notified=[False,False,False]
+ _kafra_branch_patch=[None,None,None]
+ _kafra_branch_seq=[0,0,0]
+ _KAFRA_BRANCH_PAT=struct.pack('<6i',248,0,91,1,109,-148)
+ _KAFRA_SUMMON_PATS=(
+  struct.pack('<6i',248,0,82,1,0,0),       # Allied Kafra clone (mot 82)
+  struct.pack('<6i',248,0,71,3,0,0),       # Falling Cart slam (mot 71)
+  struct.pack('<6i',242,100,12,248,0,76),  # Flying Blade volley (mot 76)
+  struct.pack('<6i',248,0,60,1,94,-13),    # Cleaver shockwave (mot 60)
+ )
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
@@ -2012,7 +2021,10 @@ if __name__=='__main__':
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
-   if j not in ex3ui.data.SECRET_JOBS:continue
+   if j not in ex3ui.data.SECRET_JOBS:
+    _kafra_branch_patch[s]=None
+    continue
+   if j!=15:_kafra_branch_patch[s]=None
    cdata=0x22ebda0+s*0x734c
    cid=read(cdata+4)[0]
    p=ps[s]
@@ -2077,8 +2089,25 @@ if __name__=='__main__':
         bd_n+=1
       if bd_n:
        print(f"secret-fix: neutralized {bd_n} boss-death FOB calls for slot {s+1} (job {j})")
-      # Gate unlearned skills & stat moves natively inside this player slot's FOB command table
-      # BEFORE 0x43bea0 runs set_command_check_data -> 0 SP drain, 0 startup animation, clean normal fallback.
+      if j==15:
+       # Make Kafra's Dry Branch (623+Z) & Shadow Branch (623+X) work on EVERY stage:
+       # L[1150] spawns two identical mot 91 branches (which only do something in Stage 8).
+       # Keep the 1st spawn as the flying Dead Branch (mot 91) and retarget the 2nd spawn
+       # on Player Kafra herself to her native allied summon tables (Kafra clone / Cart slam /
+       # Blade volley / Cleaver blast). Boss Kafra keeps her original unmodified FOB.
+       br_off=blob.find(_KAFRA_BRANCH_PAT)
+       if br_off!=-1:
+        rpat=struct.pack('<3H',1,1,br_off)
+        r1=blob.find(rpat)
+        r2=blob.find(rpat,r1+2) if r1!=-1 else -1
+        summon_offs=[o for pat in _KAFRA_SUMMON_PATS if (o:=blob.find(pat))!=-1]
+        if r2!=-1 and summon_offs:
+         u.mem_write(prog_ptr+r2+4,struct.pack('<H',summon_offs[0]))
+         _kafra_branch_patch[s]=(prog_ptr+r2+4,summon_offs)
+         print(f"secret-fix: wired Kafra Dry Branch summons ({len(summon_offs)} modes) for slot {s+1}")
+      # Gate unlearned skills & stat moves natively inside this player slot's FOB command table,
+      # then rebuild cdata+0x6e98 via fn_444b40 + fn_4449d0 (since 0x43be20 already parsed the
+      # unpatched FOB earlier!). Zero SP drain, zero startup flash, clean normal-attack fallback.
       ridx=call(0x456790,s)
       rec=call(0x4562e0,ridx if ridx<30 else s)
       if rec:
@@ -2092,8 +2121,11 @@ if __name__=='__main__':
         if need_lock:
          off=blob.find(pat)
          if off!=-1:
-          u.mem_write(prog_ptr+off+12,b'\x00\x00\x00\x00')
+          u.mem_write(prog_ptr+off+4,b'\x00\x00\x00\x00')   # unlink from cmd_head
+          u.mem_write(prog_ptr+off+12,b'\x00\x00\x00\x00')  # zero state mask (blocks follow-ups too)
           locked_n+=1
+       call(0x444b40,cdata+0x6e98)
+       call(0x4449d0,cdata)
        if locked_n:
         print(f"secret-fix: gated {locked_n} unlearned FOB commands for slot {s+1} (job {j})")
      except Exception as err:
@@ -2282,6 +2314,18 @@ if __name__=='__main__':
     if act==46 and frm in (2,3) and st_p:
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
+    # 3. Kafra Dry Branch (mot 90) & Shadow Branch (mot 93):
+    #    - Dry Branch cycles chaotic allied summons (Kafra clone / Cart slam / Blade volley / Cleaver blast).
+    #    - Shadow Branch always summons two allied Kafra clones while Kafra shadow-vanishes invulnerably.
+    bp=_kafra_branch_patch[s]
+    if bp and ((act==90 and frm==0) or (act==93 and frm==0)):
+     ref_addr,summon_offs=bp
+     if act==93:
+      chosen=summon_offs[0]
+     else:
+      chosen=summon_offs[_kafra_branch_seq[s]%len(summon_offs)]
+      _kafra_branch_seq[s]+=1
+     u.mem_write(ref_addr,struct.pack('<H',chosen))
 
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
@@ -5047,20 +5091,27 @@ if __name__=='__main__':
    try:
     # The full wrapper polls Windows devices and overwrites the Mac pad.
     # Drive the active menu at EX3's native 120 Hz tick rate (2 ticks per 60 Hz frame).
+    # During the non-interactive return transition (hub 0/7/8 before menu opens), fast-forward
+    # the fade/walk-in and drain stale sound fade cues (0x14/0x15) so the Tavern UI appears quickly.
     k6=key&0x3f
     _sync_tavern_secret_sprites()
-    lobby=(frame(k6) if read(0x4a5974)[0]==4 else call(0x40b490))&255
-    if lobby==1:
+    _cur_hub=read(0x4a5974)[0]
+    _ticks=4 if (_cur_hub in (0,7,8) and read(0x4a63e8)[0]==0) else 2
+    lobby=1
+    for _ in range(_ticks):
+     if lobby!=1:break
      lobby=(frame(k6) if read(0x4a5974)[0]==4 else call(0x40b490))&255
+     if read(0x4a5974)[0]==4:break
     _clamp_tavern_secret_poses()
-    # 467350 also waits on the sound clock and does not return under the
-    # host timer. Advance each active cue once, which is the step that
-    # lets the shop open after the two transition sounds finish.
+    # 458600 waits for sound channels 0x14/0x15 to finish fading before opening the Tavern hub.
+    # Drain those stale battle-exit fade cues cleanly instead of stalling hub 8 for 4-5 seconds.
     sound=read(0x251fd38)[0]
-    # The channel count is cleared on the way out of battle, but the two
-    # transition cues are still marked playing and the shop waits for them.
     if sound:
-     for channel in (0x14,0x15):call(0x466ab0,sound+channel*0x20)
+     _drain=300 if read(0x4a5974)[0] in (0,7,8) else 1
+     for channel in (0x14,0x15):
+      for _ in range(_drain):
+       if call(0x466c60,channel)!=1:break
+       call(0x466ab0,sound+channel*0x20)
     _in_tm=(ui_style=='modern' and _in_tavern_menu())
     _tavern_hide_menu[0]=(ui_style=='modern')
     _use_vhd=_use_hd_lobby()
