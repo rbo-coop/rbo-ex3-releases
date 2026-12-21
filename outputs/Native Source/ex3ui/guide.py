@@ -32,21 +32,20 @@ def all_entries(view):
             continue
         seen.add(key)
         ok = status.unlocked(u, view)
-        out.append((u.name, data.notation_text(u.command), status.requirement_text(u) or 'Starting move',
+        out.append((u.name, data.notation_text(u.command), status.requirement_text(u, view.job) or 'Starting move',
                     u.desc, 'Ready' if ok else 'Locked', ok))
-    if not data.is_secret(view.job):
-        for sid in data.class_skills(view.job):
-            sk = data.SKILLS[sid]
-            if sk.kind == 'passive' or sk.name.lower() in seen:
-                continue
-            seen.add(sk.name.lower())
-            lv_map = getattr(view, 'skill_levels', None) or getattr(view, 'skills', None) or getattr(view, 'levels', None) or {}
-            lv = lv_map.get(sid, 0)
-            mx = data.max_level(view.job, sid)
-            cmd = data.command_text(view.job, sid)
-            reqs = data.requirements(view.job, sid)
-            req_txt = ', '.join(f'{data.SKILLS[r].name} Lv{n}' for r, n in reqs) if reqs else 'Class skill'
-            out.append((sk.name, cmd, req_txt, sk.desc, f'Lv {lv}/{mx}' if lv > 0 else 'Locked', lv > 0))
+    for sid in data.class_skills(view.job):
+        sk = data.skill(view.job, sid)
+        if sk.kind == 'passive' or sk.name.lower() in seen:
+            continue
+        seen.add(sk.name.lower())
+        lv_map = getattr(view, 'skill_levels', None) or getattr(view, 'skills', None) or getattr(view, 'levels', None) or {}
+        lv = lv_map.get(sid, 0)
+        mx = data.max_level(view.job, sid)
+        cmd = data.command_text(view.job, sid)
+        reqs = data.requirements(view.job, sid)
+        req_txt = ', '.join(f'{data.skill(view.job, r).name} Lv{n}' for r, n in reqs) if reqs else 'Class skill'
+        out.append((sk.name, cmd, req_txt, sk.desc, f'Lv {lv}/{mx}' if lv > 0 else 'Locked', lv > 0))
     return out
 
 

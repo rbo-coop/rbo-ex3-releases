@@ -757,10 +757,39 @@ def _bgra(rgb):
     return bytes((b, g, r, 255))
 
 
+SECRET_ICONS = {
+    14: {
+        5: ('sword', 'ghost', 'shadow'),
+        8: ('burst', 'red', 'shadow'),
+        9: ('blast', 'fire', 'shadow'),
+        3: ('slide', 'red', 'shadow'),
+        7: ('heart', 'ghost', 'shadow'),
+        2: ('swirl', 'ghost', 'shadow'),
+        10: ('clown', 'red', 'shadow'),
+        11: ('armor', 'ghost', 'shadow'),
+        4: ('angry', 'red', 'shadow'),
+    },
+    15: {
+        5: ('sparkle', 'gold', 'ghost'),
+        8: ('spin', 'steel', 'physical'),
+        9: ('orb', 'ghost', 'ghost'),
+        3: ('leaf', 'wood', 'earth'),
+        7: ('heart', 'pink', 'support'),
+        2: ('boot', 'gold', 'wind'),
+        10: ('cart', 'wood', 'earth'),
+        11: ('rain', 'steel', 'shadow'),
+        4: ('leaf', 'ghost', 'shadow'),
+    },
+}
+
+
 @lru_cache(maxsize=None)
-def icon(sid, passive=False, dim=False):
+def icon(sid, passive=False, dim=False, job=None):
     """24x24 Sprite. dim=True greys the icon out for locked skills."""
-    motif, tint, element = ICONS[sid]
+    if job in SECRET_ICONS and sid in SECRET_ICONS[job]:
+        motif, tint, element = SECRET_ICONS[job][sid]
+    else:
+        motif, tint, element = ICONS[sid]
     main, light, dark = TINTS[tint]
     colors = dict(PALETTE, a=main, b=light, c=dark)
     top, bottom = ELEMENT_BG[element]

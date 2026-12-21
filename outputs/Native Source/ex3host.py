@@ -1355,11 +1355,13 @@ if __name__=='__main__':
   def tick_tavern_actors(ticks=2):
    # EX3 ticks tavern actors & Stage00.fob at 120 Hz (Timer 0 = 120, Timer 1 = 60 render).
    if read(0x22e84ec+0x974)[0]:
+    _sync_tavern_secret_sprites()
     for _ in range(ticks):
      call(0x444640)
      call(0x43bfb0)
      call(0x43bfc0)
      call(0x43bfe0)
+    _clamp_tavern_secret_poses()
   def menu_key(image,allowed):
    window.present(image)
    last=0
@@ -1768,7 +1770,8 @@ if __name__=='__main__':
     else:
      info=ex3ui.hud.BUFF_INFO.get(bid) or ex3ui.hud.STATUS_KIND_INFO.get(kind)
      if info is None:
-      sk=ex3ui.data.SKILLS.get(bid)
+      _slot_j=_active_ui_jobs[i] if i<len(_active_ui_jobs) else None
+      sk=ex3ui.data.skill(_slot_j,bid) if (bid in ex3ui.data.SKILLS or (_slot_j in ex3ui.data.SECRET_SKILLS and bid in ex3ui.data.SECRET_SKILLS[_slot_j])) else None
       label=(sk.name.replace(' ','')[:6].upper() if sk is not None else f'B{bid}')
       rgb=0xffe478
      else:
@@ -1816,10 +1819,106 @@ if __name__=='__main__':
    emit_hud_quad(bx-1.0,by-1.0,pill_w,gh+2.0,0,bg_col)
  _active_ui_jobs=[2,None,None]
  _secret_run_ticks=[0,0,0]
- _secret_guard_ticks=[0,0,0]
- _secret_air_guard_rel=[0,0,0]
+ _secret_regen_ticks=[0,0,0]
+ _arena_pre_go_pos={}
+ _arena_pre_go_hp={}
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
  _DOPPEL_ST8_PATCH=struct.pack('<8i',127,15,-1,-1,-1,-1,-1,-1)
+ _SECRET_ACT_SKILL={
+  14:{63:8,56:9,70:10,72:11,94:3,97:4},
+  15:{68:8,96:9,70:10,75:11,90:3,93:4},
+ }
+ _SECRET_ACT_STAT={
+  14:{82:((0,20),(4,10))},
+  15:{81:((3,20),(4,10))},
+ }
+
+ def _reset_arena_pre_go_guard():
+  _arena_pre_go_pos.clear()
+  _arena_pre_go_hp.clear()
+
+ def _tick_arena_pre_go_guard():
+  """Freeze Arena enemies and shield players until GO! unlocks movement (timer 0xadfef8 > 0)."""
+  if call(0x433fb0)!=1:return
+  if read(0xadfef8)[0]!=0:
+   if _arena_pre_go_pos or _arena_pre_go_hp:
+    _arena_pre_go_pos.clear();_arena_pre_go_hp.clear()
+   return
+  ps=[p for p in read(0xadff5c,3) if p]
+  pset=set(ps)
+  for p in ps:
+   st=read(p+0x814)[0]
+   if not st:continue
+   if p not in _arena_pre_go_hp:
+    _arena_pre_go_hp[p]=read(st+0x18)[0]
+   elif read(st+0x18)[0]!=_arena_pre_go_hp[p]:
+    put(st+0x18,_arena_pre_go_hp[p])
+  ep=read(0x22e84ec+0x974)[0]
+  seen=set()
+  while ep and ep not in seen:
+   seen.add(ep)
+   if ep not in pset and read(ep+0x814)[0]:
+    if ep not in _arena_pre_go_pos:
+     _arena_pre_go_pos[ep]=(read(ep+0x98)[0],read(ep+0x9c)[0])
+    if u.mem_read(ep+0x60,1)[0]!=0:
+     u.mem_write(ep+0x60,bytes([0,0]));put(ep+0x6c,0)
+    put(ep+0x98,_arena_pre_go_pos[ep][0]);put(ep+0xa0,0)
+   ep=read(ep+4)[0]
+
+ def _tavern_ui_jobs():
+  out=[None,None,None]
+  j0=globals().get('job')
+  if j0 not in ex3ui.data.JOBS:
+   _slj=globals().get('_selected_leader_job')
+   j0=_slj[0] if isinstance(_slj,list) and _slj else _slj
+  if j0 in ex3ui.data.JOBS:out[0]=j0
+  gjs=globals().get('guest_jobs') or ()
+  for i,gj in enumerate(gjs[:2]):
+   if gj in ex3ui.data.JOBS:out[i+1]=gj
+  return out
+
+ def _clamp_tavern_secret_poses():
+  ujs=_tavern_ui_jobs()
+  if not any(j in ex3ui.data.SECRET_JOBS for j in ujs):return
+  ps=read(0xadff5c,3)
+  for s in range(3):
+   j=ujs[s]
+   p=ps[s]
+   if j not in ex3ui.data.SECRET_JOBS or not p:continue
+   cid=ex3ui.data.chara_id(j)
+   put(p+0x34,cid)
+   if u.mem_read(p+0x60,1)[0]>=200:
+    u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
+  slot_map={0x22ebda0+s*0x734c:ex3ui.data.chara_id(j) for s,j in enumerate(ujs) if j in ex3ui.data.SECRET_JOBS}
+  ep=read(0x22e84ec+0x974)[0]
+  seen=set()
+  while ep and ep not in seen:
+   seen.add(ep)
+   cid=slot_map.get(read(ep+0x808)[0])
+   if cid is not None:
+    put(ep+0x34,cid)
+    if u.mem_read(ep+0x60,1)[0]>=200:
+     u.mem_write(ep+0x60,bytes([0,0]));put(ep+0x6c,0)
+   ep=read(ep+4)[0]
+
+ def _sync_tavern_secret_sprites():
+  ujs=_tavern_ui_jobs()
+  if not any(j in ex3ui.data.SECRET_JOBS for j in ujs):return
+  ps=read(0xadff5c,3)
+  need_reload=False
+  for s in range(3):
+   j=ujs[s]
+   if j not in ex3ui.data.SECRET_JOBS:continue
+   base=0x22ebda0+s*0x734c
+   if not ps[s] and not read(base+0x1c)[0]:continue
+   cid=ex3ui.data.chara_id(j)
+   if read(base+4)[0]!=cid:
+    put(0xbd3fb0+4*s,cid)
+    need_reload=True
+  if need_reload:
+   try:call(0x4090f0,0)
+   except Exception:pass
+  _clamp_tavern_secret_poses()
 
  def _apply_secret_chara_slots(ui_jobs):
   """Map secret playable jobs (14=Doppelganger->68, 15=Kafra->117) into player slots 0..2 only."""
@@ -1832,8 +1931,7 @@ if __name__=='__main__':
  def _patch_secret_player_slots():
   """Apply player-only runtime bug fixes to player slots 0..2 without touching enemy/boss slots 10..49."""
   _secret_run_ticks[:]=[0,0,0]
-  _secret_guard_ticks[:]=[0,0,0]
-  _secret_air_guard_rel[:]=[0,0,0]
+  _secret_regen_ticks[:]=[0,0,0]
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
@@ -1869,7 +1967,7 @@ if __name__=='__main__':
      print("secret-fix: Kafra mot 93 patch skipped",err)
 
  def _tick_secret_player_fixes(slot_bits):
-  """Per-tick player-only fixes for Doppelganger (66 Run stop & Air Guard) and Kafra (Air Guard)."""
+  """Per-tick player-only fixes, skill/stat unlock gating, and skill-level scaling for Doppelganger & Kafra."""
   if not any(j in ex3ui.data.SECRET_JOBS for j in _active_ui_jobs):return
   ps=read(0xadff5c,3)
   locked=bool(read(0x2563c18)[0] or read(0xadeafc)[0] or read(0xadff7c)[0])
@@ -1878,11 +1976,55 @@ if __name__=='__main__':
    if j not in ex3ui.data.SECRET_JOBS:continue
    p=ps[s]
    if not p:
-    _secret_run_ticks[s]=0;_secret_guard_ticks[s]=0;_secret_air_guard_rel[s]=0
+    _secret_run_ticks[s]=0;_secret_regen_ticks[s]=0
     continue
    bits=slot_bits[s] if s<len(slot_bits) else 0
    act=u.mem_read(p+0x60,1)[0]
    frm=u.mem_read(p+0x61,1)[0]
+   st_p=read(p+0x814)[0]
+   # Look up this player's save record for real Skill Tree unlocks, Stat unlocks & Lv 1..10 scaling.
+   ridx=call(0x456790,s)
+   rec=call(0x4562e0,ridx if ridx<30 else s)
+   sk_map=_SECRET_ACT_SKILL.get(j,{})
+   st_map=_SECRET_ACT_STAT.get(j,{})
+   active_lv=0
+   if rec and act in sk_map:
+    req_sid=sk_map[act]
+    active_lv=read(rec+0x54+4*req_sid)[0]
+    if active_lv<=0 and frm==0:
+     u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
+     act=0;frm=0
+   elif rec and act in st_map and frm==0:
+    bstats=read(rec+0x20,6)
+    bonus=read(rec+0x3c,6)
+    eff=[bstats[k]+bonus[k] for k in range(6)]
+    if any(eff[si]<th for si,th in st_map[act]):
+     u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
+     act=0;frm=0
+   if st_p and rec:
+    lv5=min(10,read(rec+0x54+4*5)[0])
+    base_pct=100+3*lv5
+    if active_lv>0:
+     eff_pct=((70+6*min(10,active_lv))*base_pct)//100
+    else:
+     eff_pct=base_pct
+    put(st_p+0x44,eff_pct);put(st_p+0x48,eff_pct)
+    # Passive Dark Vitality / Storage Vigor (sid 7) & Shadow Aura / Express Service (sid 2)
+    lv7=min(10,read(rec+0x54+4*7)[0])
+    lv2=min(10,read(rec+0x54+4*2)[0])
+    hp=signed32(read(st_p+0x18)[0]);mhp=signed32(read(st_p+0x1c)[0])
+    sp=signed32(read(st_p+0x20)[0]);msp=signed32(read(st_p+0x24)[0])
+    if hp>0 and ((lv7>0 and act in (0,12)) or (lv2>0 and act in (0,10,12,55,61))):
+     _secret_regen_ticks[s]+=1
+     iv=max(30,130-8*(lv7+lv2//2))
+     if _secret_regen_ticks[s]>=iv:
+      _secret_regen_ticks[s]=0
+      h_gain=max(1,(mhp*(lv7+lv2))//600) if hp<mhp else 0
+      s_gain=max(1,(msp*(lv7+lv2))//700) if sp<msp else 0
+      if h_gain:put(st_p+0x18,min(mhp,hp+h_gain))
+      if s_gain:put(st_p+0x20,min(msp,sp+s_gain))
+    else:
+     _secret_regen_ticks[s]=0
    if j==14:
     # 1. Doppelganger 66 Run fix: allow releasing forward (or cutscene/input lock) to stop cleanly.
     if act==61 and 1<=frm<=6:
@@ -1896,20 +2038,15 @@ if __name__=='__main__':
       _secret_run_ticks[s]=0
     else:
      _secret_run_ticks[s]=0
-    # 2. Doppelganger Air Guard fix: keep draining guard gauge even after releasing C midair
-    # (prevents the wiki's infinite free air-guard exploit while letting EX3 handle landing cleanly).
-    if act==46 and frm==1 and (bits&64)==0:
-     st_p=read(p+0x814)[0]
-     if st_p:
-      gd=signed32(read(st_p+0x28)[0])
-      if gd>0:put(st_p+0x28,max(0,gd-4))
+    # 2. Doppelganger Air Guard fix: keep draining guard gauge even after releasing C midair.
+    if act==46 and frm==1 and (bits&64)==0 and st_p:
+     gd=signed32(read(st_p+0x28)[0])
+     if gd>0:put(st_p+0x28,max(0,gd-4))
    elif j==15:
     # Kafra Air Guard fix: EX3 doesn't drain Kafra's guard gauge on mot 46 f02/f03; drain 4/tick like Swordman.
-    if act==46 and frm in (2,3):
-     st_p=read(p+0x814)[0]
-     if st_p:
-      gd=signed32(read(st_p+0x28)[0])
-      if gd>0:put(st_p+0x28,max(0,gd-4))
+    if act==46 and frm in (2,3) and st_p:
+     gd=signed32(read(st_p+0x28)[0])
+     if gd>0:put(st_p+0x28,max(0,gd-4))
 
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
@@ -2736,9 +2873,11 @@ if __name__=='__main__':
   call(0x43bea0)
   _patch_secret_player_slots()
   _hud_card_meta.clear()
+  _reset_arena_pre_go_guard()
   init_party_lives()
   for _ in range(2):
    call(0x43c170)
+   _tick_arena_pre_go_guard()
    suppress_eliminated()
   ticks=1000000
   put(0x2558010,0x4f33);put(0x2558018,1000000)
@@ -2806,10 +2945,12 @@ if __name__=='__main__':
     for si in range(len(slots),3):
      put(gate+0x8050+4*si,0);put(gate+0x8014+16*si,0)
     res=call(0x43c170)&255
+    _tick_arena_pre_go_guard()
     _tick_secret_player_fixes(_ls_bits)
     suppress_eliminated()
     if res==1:
      res=call(0x43c170)&255
+     _tick_arena_pre_go_guard()
      _tick_secret_player_fixes(_ls_bits)
      suppress_eliminated()
     if audio_pending:
@@ -4076,8 +4217,8 @@ if __name__=='__main__':
      elif pressed&16:engine=16
      elif pressed&32:engine=32
      for name,bit in ex3ui.hotkeys.KEYS:
-      if pressed&bit and ex3ui.data.bindable(sid) and skill_levels()[0].get(sid):
-       print('hotkey',name,'bound' if bindings.toggle(bit,sid) else 'cleared',sid,ex3ui.data.SKILLS[sid].name)
+      if pressed&bit and ex3ui.data.bindable(sid,job_now) and skill_levels()[0].get(sid):
+       print('hotkey',name,'bound' if bindings.toggle(bit,sid) else 'cleared',sid,ex3ui.data.skill(job_now,sid).name)
    else:
     engine=pressed&0x30
    # The engine ignores a page for 60 frames (player+0x100c) while its windows
@@ -4126,6 +4267,7 @@ if __name__=='__main__':
  if manual and field(0x44)[0]==8:
   actor=read(0xadff5c)[0]
   assert actor and field(0x44)[0]==8
+  _sync_tavern_secret_sprites()
   print('character created',hex(actor))
   show_page(b"Opening the lobby...")
   for _ in range(110):
@@ -4579,6 +4721,7 @@ if __name__=='__main__':
    if read(0x4a64d0)[0]!=0xffffffff:call(0x408840)
    if call(0x409020)!=1 or call(0x4090f0,0)!=1:raise OSError("tavern setup")
    call(0x409270)
+   _sync_tavern_secret_sprites()
   except Exception as error:
    if os.getenv("EX3_TEST_MUTE"):raise
    print("tavern did not open",error)
@@ -4611,9 +4754,11 @@ if __name__=='__main__':
     # The full wrapper polls Windows devices and overwrites the Mac pad.
     # Drive the active menu at EX3's native 120 Hz tick rate (2 ticks per 60 Hz frame).
     k6=key&0x3f
+    _sync_tavern_secret_sprites()
     lobby=(frame(k6) if read(0x4a5974)[0]==4 else call(0x40b490))&255
     if lobby==1:
      lobby=(frame(k6) if read(0x4a5974)[0]==4 else call(0x40b490))&255
+    _clamp_tavern_secret_poses()
     # 467350 also waits on the sound clock and does not return under the
     # host timer. Advance each active cue once, which is the step that
     # lets the shop open after the two transition sounds finish.
@@ -4912,6 +5057,7 @@ if __name__=='__main__':
    _patch_secret_player_slots()
    checkpoint(None if call(0x433fb0) else cursor)
    assert read(0xbc7dfc)[0]==cursor
+   _reset_arena_pre_go_guard()
    init_party_lives()
    return opened
   party=open_battle()
@@ -4919,7 +5065,7 @@ if __name__=='__main__':
   # guard can start. Never patch the actor or replay a released attack.
   guard_ticks=[0,0,0]
   battle_bindings=ex3ui.hotkeys.Bindings(profile_slots.load_hotkeys(job,leader_slot if use_slots else 1))
-  if battle_bindings.map:print('skill hotkeys',{ex3ui.hotkeys.key_name(b):ex3ui.data.SKILLS[sid].name for b,sid in battle_bindings.map.items()})
+  if battle_bindings.map:print('skill hotkeys',{ex3ui.hotkeys.key_name(b):ex3ui.data.skill(job,sid).name for b,sid in battle_bindings.map.items()})
   macros=ex3ui.hotkeys.MacroPlayer()
   hotkey_watch=[]
   def buffered_pad(slot,bits,who):
@@ -4942,7 +5088,7 @@ if __name__=='__main__':
    if hero and len(macros.fired)>fired:
     stats=read(hero+0x814)[0]
     hotkey_watch[:]=[macros.fired[-1],0,read(stats+0x18,4) if stats else None,set()]
-    print('skill hotkey',ex3ui.data.SKILLS[hotkey_watch[0]].name,'facing','left' if facing_left else 'right')
+    print('skill hotkey',ex3ui.data.skill(job,hotkey_watch[0]).name,'facing','left' if facing_left else 'right')
    if hotkey_watch and hero:
     hotkey_watch[1]+=1
     hotkey_watch[3].add(read(hero+96)[0]&255)
@@ -4967,6 +5113,7 @@ if __name__=='__main__':
     _slot_bits[slot]=bits
     put(gate+0x8050+4*slot,bits);put(gate+0x8014+16*slot,bits)
    out=call(0x43c170)&255
+   _tick_arena_pre_go_guard()
    _tick_secret_player_fixes(_slot_bits)
    if _pending_boss_warning[0]:
     _pending_boss_warning[0]=False

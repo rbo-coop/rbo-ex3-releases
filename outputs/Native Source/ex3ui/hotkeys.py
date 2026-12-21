@@ -53,7 +53,7 @@ class Bindings:
 def macro(job, sid, facing_left=False):
     """[(pad bits, ticks)] that performs the skill's command."""
     cmd = data.command(job, sid)
-    if cmd is None or not data.bindable(sid):
+    if cmd is None or not data.bindable(sid, job):
         return []
     fwd, back = (LEFT, RIGHT) if facing_left else (RIGHT, LEFT)
     dirs = {'2': DOWN, '8': UP, '6': fwd, '4': back, '3': DOWN | fwd,

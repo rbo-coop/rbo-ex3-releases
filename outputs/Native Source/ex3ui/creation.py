@@ -46,8 +46,9 @@ def paint_confirm(job, name, values, levels, bindings, strict=False, editing=Fal
         col, row = n % 2, n // 2
         x = panel.x + 22 + col * 242
         y = panel.y + 112 + row * 30
-        c.blit(icons.icon(sid, data.SKILLS[sid].kind != 'active'), x, y)
-        label = f'{data.SKILLS[sid].name}  Lv {levels[sid]}'
+        sk = data.skill(job, sid)
+        c.blit(icons.icon(sid, sk.kind != 'active', job=job), x, y)
+        label = f'{sk.name}  Lv {levels[sid]}'
         key = bindings.key_for(sid)
         c.text(x + 30, y + 8, font.fit(label, 170), INK, box=(x + 30, y + 7, 170, 10), group=group)
         if key:

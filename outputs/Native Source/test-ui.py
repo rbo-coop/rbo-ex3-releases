@@ -83,19 +83,20 @@ for job in data.JOBS:
     check(all(s in rules for s in base), f'job {job}: starting skills are in the tree')
     seen = set()
     for sid in data.class_skills(job):
-        s = data.SKILLS.get(sid)
+        s = data.skill(job, sid)
         if not check(s is not None, f'job {job}: skill {sid} has data'):
             continue
-        check(bool(s.name) and bool(s.desc) and s.plate is not None, f'{s.name}: name, description and plate')
-        check(sid in icons.ICONS, f'{s.name}: has an icon')
-        sprite = icons.icon(sid, s.kind != 'active')
+        check(bool(s.name) and bool(s.desc) and (s.plate is not None or data.is_secret(job)), f'{s.name}: name, description and plate')
+        icon_map = icons.SECRET_ICONS.get(job, icons.ICONS)
+        check(sid in icon_map, f'{s.name}: has an icon')
+        sprite = icons.icon(sid, s.kind != 'active', job=job)
         check(sprite.w == icons.SIZE and sum(len(r[2]) for r in sprite.runs) > 200, f'{s.name}: icon is drawn')
-        motif = icons.ICONS[sid][:2]
+        motif = icon_map[sid][:2]
         check(motif not in seen, f'job {job}: {s.name} icon is distinct')
         seen.add(motif)
         for r, _ in data.requirements(job, sid):
             check(r in rules, f'{s.name}: requirement {r} is in the same tree')
-        if data.bindable(sid):
+        if data.bindable(sid, job):
             check(bool(hotkeys.macro(job, sid)), f'job {job}: {s.name} has a hotkey macro')
             check(data.command_text(job, sid), f'{s.name}: command text')
     pos, order, rows = skills.layout(job)
@@ -215,7 +216,7 @@ for job in data.JOBS:
 
     sids = data.class_skills(job)
     maxed = {s: data.max_level(job, s) for s in sids}
-    binds = hotkeys.Bindings(dict(zip((0x200, 0x400, 0x800), [s for s in sids if data.bindable(s)])))
+    binds = hotkeys.Bindings(dict(zip((0x200, 0x400, 0x800), [s for s in sids if data.bindable(s, job)])))
     strict(lambda: creation.paint_confirm(job, LONG, (99,) * 6, maxed, binds, strict=True), f'confirm job {job}')
 
     for values in ((1,) * 6, (41, 1, 20, 10, 40, 99)):
@@ -246,7 +247,7 @@ for job in data.JOBS:
             strict(lambda: timed('skills', lambda: skills.paint(view, strict=True)), f'skills job {job} {sel}')
 
 section('status: stat ownership and combined moves')
-for job in range(2, 14):
+for job in data.JOBS:
     rects = status.node_rects(job)
     markers = list(status.combined_markers(job))
     links = list(status.joint_links(job, markers))
@@ -273,7 +274,7 @@ for job in range(2, 14):
             check(r.x + r.w//2 == status.col_center(move.stats[0][0]), move.key)
         else:
             check(r.y >= status.JOINT_Y, move.key)
-            check(ex3ui.font.measure(status.requirement_text(move)) <= r.w-14, move.key)
+            check(ex3ui.font.measure(status.requirement_text(move, job)) <= r.w-14, move.key)
 view = status.StatusView(9, 'HERO', (20, 1, 1, 1, 10, 10), 16, 2, {})
 strict(lambda: status.paint(view, strict=True), 'Merchant VIT 1')
 for move in data.unlocks(9):

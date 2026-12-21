@@ -23,7 +23,7 @@ def validate(job,raw):
             raise ValueError('Invalid skill')
         if any(levels.get(r,0)<n for r,n in data.requirements(job,sid)):raise ValueError('Locked skill')
         levels[sid]=levels.get(sid,0)+1
-    if not isinstance(keys,list) or len(keys)!=3 or any(type(s)!=int or (s and (s not in ids or not data.bindable(s))) for s in keys):
+    if not isinstance(keys,list) or len(keys)!=3 or any(type(s)!=int or (s and (s not in ids or not data.bindable(s, job))) for s in keys):
         raise ValueError('Invalid hotkeys')
     if len(set(keys)-{0})!=sum(bool(k) for k in keys):raise ValueError('Duplicate hotkey')
     return tuple(stats),tuple(ids),tuple(keys)
@@ -91,7 +91,7 @@ def preview(choice,fields,root):
     job=choice.job
     page=fields.get('page','party')
     catalog=dict(order=skills.layout(job)[1],base=data.tree(job)[0],
-                 bindable=[s for s in data.class_skills(job) if data.bindable(s)])
+                 bindable=[s for s in data.class_skills(job) if data.bindable(s, job)])
     if page=='party':
         scene,info=roster(choice,root)
         return dict(image=png(scene),exists=info.exists,name=info.name,**catalog)

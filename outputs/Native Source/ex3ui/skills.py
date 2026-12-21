@@ -115,7 +115,7 @@ def _node(scene, view, sid):
     r = c.mark(group, f'node:{sid}', node_rect(view.job, sid))
     st = state(view, sid)
     selected = sid == view.selected
-    skill = data.SKILLS[sid]
+    skill = data.skill(view.job, sid)
     fill = FOCUS_FILL if selected else (PANEL_HI if st == 'learned' else PANEL_LO)
     c.fill(*r, fill)
     edge = FOCUS if selected else (GOLD if st == 'learned' else OK if st == 'open' else GOLD_DARK)
@@ -123,7 +123,7 @@ def _node(scene, view, sid):
     if selected:
         c.frame(*r.inset(-2), BLACK)
         c.frame(*r.inset(-1), FOCUS)
-    c.blit(icons.icon(sid, skill.kind != 'active', st == 'locked'), r.x + 4, r.y + 4)
+    c.blit(icons.icon(sid, skill.kind != 'active', st == 'locked', job=view.job), r.x + 4, r.y + 4)
     tx = r.x + 32
     key = view.bindings.key_for(sid)
     tw = r.right - tx - (16 if key else 4)
@@ -216,17 +216,38 @@ def set_plates(images):
     _plate_sprite.cache_clear()
 
 
+@lru_cache(maxsize=64)
+def _custom_plate(name):
+    """Synthesize a crisp 168x28 skill plate for secret boss skills without a SKILL_NAME cell."""
+    pw, ph = 168, 28
+    out = bytearray(pw * ph * 4)
+    out[3::4] = b'\xff' * (pw * ph)
+    scale = 2 if font.measure(name, 2) <= pw - 12 else 1
+    label = font.fit(name, pw - 12, scale)
+    sp = font.render(label, b'\xf2\xf2\xf8\xff', scale=scale, shadow=b'\x10\x10\x18\xff')
+    px = max(4, (pw - sp.w) // 2)
+    py = max(0, (ph - sp.h) // 2)
+    for ry, rx, run in sp.runs:
+        dy = py + ry
+        dx = px + rx
+        if 0 <= dy < ph and 0 <= dx < pw:
+            n = min(len(run), (pw - dx) * 4)
+            off = (dy * pw + dx) * 4
+            out[off:off + n] = run[:n]
+    return Sprite.from_bgra(pw, ph, out)
+
+
 def _detail(scene, view):
     c = scene.c
     group = 'detail'
     window(scene, DETAIL, group, 'panel', opaque=True, fill=PANEL)
     sid = view.selected
-    skill = data.SKILLS[sid]
+    skill = data.skill(view.job, sid)
     st = state(view, sid)
     x, y = DETAIL.x + 10, DETAIL.y + 8
-    c.blit(icons.icon(sid, skill.kind != 'active', st == 'locked'), x, y)
+    c.blit(icons.icon(sid, skill.kind != 'active', st == 'locked', job=view.job), x, y)
     c.text(x + 32, y + 4, skill.name, GOLD, scale=2, box=(x + 32, y + 2, 330, 20), group=group)
-    plate = _plate_sprite(0, *skill.plate) if skill.plate is not None else None
+    plate = _plate_sprite(0, *skill.plate) if skill.plate is not None else _custom_plate(skill.name)
     if plate is not None:
         px = DETAIL.right - 10 - plate.w
         c.frame(px - 1, y - 1, plate.w + 2, plate.h + 2, GOLD_DARK)
@@ -242,7 +263,7 @@ def _detail(scene, view):
     c.text(x + w + 206, y + 1, font.fit(cmd, DETAIL.right - (x + w + 216)), INK,
            box=(x + w + 206, y, DETAIL.right - (x + w + 216), 10), group=group)
     y += 15
-    note = data.SKILL_NOTES.get(sid,'')
+    note = data.skill_note(view.job, sid)
     if (view.job,sid) in ((12,49),(13,51),(3,8)):note='Also usable in the air.'
     used = c.paragraph((x, y, DETAIL.w - 20, 22), (skill.desc+' '+note).strip(), INK, max_lines=2, group=group)
     y += max(1, used) * font.LINE + 2
@@ -252,7 +273,7 @@ def _detail(scene, view):
         for r, need in reqs:
             have = view.levels.get(r, 0)
             mark = '\u2714' if have >= need else f'now {have}'
-            parts.append(f'{data.SKILLS[r].name} Lv {need} ({mark})')
+            parts.append(f'{data.skill(view.job, r).name} Lv {need} ({mark})')
         text = 'Requires ' + ' and '.join(parts)
         met = all(view.levels.get(r, 0) >= need for r, need in reqs)
     else:
@@ -287,7 +308,7 @@ def _keybar(scene, view):
         c.fill(cell.x + 3, cell.y + 4, 12, 12, BLUE if sid else PANEL_HI)
         c.text(cell.x + 3 + (12 - font.measure(name)) // 2, cell.y + 6, name, BLACK if sid else DIM,
                shadow=None, group=group)
-        label = data.SKILLS[sid].name if sid else 'Empty'
+        label = data.skill(view.job, sid).name if sid else 'Empty'
         c.text(cell.x + 20, cell.y + 6, font.fit(label, cell.w - 24), INK if sid else FAINT,
                box=(cell.x + 20, cell.y + 5, cell.w - 24, 10), group=group)
         x += slot_w
@@ -307,7 +328,7 @@ def paint(view, strict=False, editing=False, notice=""):
         scene.c.text(255, 28, notice, GOLD, group='header')
     sel = view.selected
     hints = list(TREE_HINTS)
-    if data.bindable(sel) and view.levels.get(sel, 0) > 0:
+    if data.bindable(sel, view.job) and view.levels.get(sel, 0) > 0:
         hints.append(('S D F', 'Bind hotkey'))
     hints += [('Z', 'Confirm'), ('X', 'Status')]
     hint_bar(scene, hints)

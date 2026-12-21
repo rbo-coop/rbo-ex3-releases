@@ -243,6 +243,71 @@ TREES = (
 )
 
 
+# Secret boss character skill trees (mapped onto EX3's 9 native Swordman save slots: 5,7,10,8,9,2,11,4,3).
+SECRET_SKILLS = {
+    14: {s.sid: s for s in (
+        Skill(5,  'Cursed Mastery',  None, 'passive', None,   'Boosts Doppelganger melee, wave & boss skill damage (+3%/Lv).'),
+        Skill(8,  'Dark Bash',       None, 'active',  '236B', 'Heavy cursed sword slash. Follow up with 26+Z for Second Bash.'),
+        Skill(9,  'Dark Magnum',     None, 'active',  '236A', 'Dark whirlwind burst that launches and burns nearby foes.'),
+        Skill(3,  'Rushing Attack',  None, 'active',  '623B', 'High-speed charging tackle that tears through enemy lines.'),
+        Skill(7,  'Dark Vitality',   None, 'passive', None,   'Passively accelerates HP and SP recovery between clashes.'),
+        Skill(2,  'Shadow Aura',     None, 'passive', None,   'Keeps HP and SP regenerating while moving and fortifies armor.'),
+        Skill(10, 'Clown Provoke',   None, 'active',  '22B',  'Summons five clown spirits that rush down enemies ahead.'),
+        Skill(11, 'Dark Endure',     None, 'active',  '22A',  'Reinforces Super Armor and shrugs off heavy enemy flinching.'),
+        Skill(4,  'Mad Clowns',      None, 'active',  '426A', 'Signature ultimate: unleashes a screen-wide barrage of mad clowns.'),
+    )},
+    15: {s.sid: s for s in (
+        Skill(5,  'Service Mastery', None, 'passive', None,   'Boosts Kafra cleaver, cart & boss skill damage (+3%/Lv).'),
+        Skill(8,  'Cleaver Break',   None, 'active',  '236A', 'Massive spinning cleaver blast that cuts through foes ahead.'),
+        Skill(9,  'Energy Bomb',     None, 'active',  '236B', 'Fires a devastating high-impact energy orb straight ahead.'),
+        Skill(3,  'Dry Branch',      None, 'active',  '623A', 'Throws a Dead Branch that erupts with chaotic monster energy.'),
+        Skill(7,  'Storage Vigor',   None, 'passive', None,   'Passively accelerates Kafra HP and SP recovery.'),
+        Skill(2,  'Express Service', None, 'passive', None,   'Keeps HP and SP regenerating while moving and dashing.'),
+        Skill(10, 'Cart Slow',       None, 'active',  '22A',  'Drops a heavy Kafra shockwave that slows nearby enemies.'),
+        Skill(11, 'Reign of Blades', None, 'active',  '22B',  'Rains a storm of blades down across the battlefield.'),
+        Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: shadow-step Dead Branch burst.'),
+    )},
+}
+
+SECRET_SKILL_NOTES = {
+    14: {
+        5: 'Up to +30% ATK at Lv 10.',
+        8: 'Unlocks Dark Bash (76-130% power by Lv).',
+        9: 'Unlocks Dark Magnum Break (76-130% power by Lv).',
+        3: 'Unlocks Rushing Attack (76-130% power by Lv).',
+        7: 'Stacks with Sit / Rest.',
+        2: 'Active while walking or running.',
+        10: 'Unlocks Clown Provoke (76-130% power by Lv).',
+        11: 'Unlocks Dark Endure (scales with Lv).',
+        4: 'Unlocks Mad Clowns (76-130% power by Lv).',
+    },
+    15: {
+        5: 'Up to +30% ATK at Lv 10.',
+        8: 'Unlocks Cleaver Break (76-130% power by Lv).',
+        9: 'Unlocks Energy Bomb (76-130% power by Lv).',
+        3: 'Unlocks Dry Branch (76-130% power by Lv).',
+        7: 'Stacks with Sit / Rest.',
+        2: 'Active while walking or dashing.',
+        10: 'Unlocks Cart Slow (76-130% power by Lv).',
+        11: 'Unlocks Reign of Blades (76-130% power by Lv).',
+        4: 'Unlocks Shadow Dry Branch (76-130% power by Lv).',
+    },
+}
+
+
+def skill(job, sid):
+    """Return the job-specific Skill definition (secret bosses override Swordman slots)."""
+    if job in SECRET_SKILLS and sid in SECRET_SKILLS[job]:
+        return SECRET_SKILLS[job][sid]
+    return SKILLS[sid]
+
+
+def skill_note(job, sid):
+    if job in SECRET_SKILL_NOTES and sid in SECRET_SKILL_NOTES[job]:
+        return SECRET_SKILL_NOTES[job][sid]
+    return SKILL_NOTES.get(sid, '')
+
+
 def tree(job):
     if job in (0, 1):
         return (), {}
@@ -262,7 +327,7 @@ def max_level(job, sid):
 
 
 def command(job, sid):
-    cmd = SKILLS[sid].command
+    cmd = skill(job, sid).command
     if isinstance(cmd, tuple):
         cmd = cmd[0 if is_male(job) else 1]
     return cmd
@@ -275,12 +340,14 @@ _KEYS = {'A': 'Z', 'B': 'X', 'D': 'V'}
 
 def command_text(job, sid):
     """Keyboard notation for display, e.g. '\u2193\u2198\u2192 + X'."""
-    skill = SKILLS[sid]
+    sk = skill(job, sid)
     cmd = command(job, sid)
     if cmd is None:
         return 'Passive - always active'
-    if skill.kind == 'followup':
+    if sk.kind == 'followup':
         return 'When Bash hits: ' + _KEYS[cmd]
+    if '+' in cmd and all(ch in _KEYS for ch in cmd.split('+')):
+        return '+'.join(_KEYS[ch] for ch in cmd.split('+'))
     pre = ''
     if cmd[0] == '*':
         pre, cmd = 'Chant V, then ', cmd[1:]
@@ -291,8 +358,8 @@ def command_text(job, sid):
     return pre + (arrows + ' + ' + key if arrows else key)
 
 
-def bindable(sid):
-    return SKILLS[sid].kind == 'active'
+def bindable(sid, job=None):
+    return skill(job, sid).kind == 'active'
 
 
 # Status tree ---------------------------------------------------------------
@@ -365,9 +432,9 @@ def base_rates(job):
 
 def resource_text(job):
     if job == 14:
-        return 'Passive Super Armor. All boss moves are unlocked from Lv 1; release forward to stop 66 Run.'
+        return 'Unlock Doppelganger skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
     if job == 15:
-        return 'Passive Super Armor. All boss moves are unlocked from Lv 1; special skills consume SP.'
+        return 'Unlock Kafra skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
     if job in (0, 1):
         return 'Novice relies on high stats to unlock special moves. Hold Down to recover HP/SP.'
     idx = class_index(job)
@@ -376,9 +443,9 @@ def resource_text(job):
 
 def tip_text(job):
     if job == 14:
-        return 'Chain Bash into Second Bash, parry with Z+X Auto Counter, and summon clowns with 22B or 426A.'
+        return 'Learn Dark Bash, Clown Provoke & Mad Clowns in the Skill Tree; raise STR/DEX for Auto Counter.'
     if job == 15:
-        return 'Call 5 clones with Z+X Kafra CORP. and cast 623A Dry Branch or 623B Shadow Dry Branch.'
+        return 'Learn Cleaver Break, Reign of Blades & Shadow Branch in the Skill Tree; raise INT/DEX for Kafra CORP.'
     if job == 0:
         return 'Build STR, AGI, and DEX to unlock Dash, Barbarian Swing, and Rocket Jumps.'
     if job == 1:
@@ -504,24 +571,13 @@ MOVES = {
         move('fog','Divide Fog','66A','Rush forward with a knife slash.',AGI=10,DEX=10)),
     14: (
         move('d_run','Run / Sword Waves','66','Sprint forward (release to stop). X / 6X / 2X fire dark sword waves.'),
-        move('d_magnum','Magnum Break','236A','Dark whirlwind burst that launches nearby foes.'),
-        move('d_bash','Bash','236B','Heavy cursed sword slash. Follow up with 26+Z for Second Bash.'),
-        move('d_endure','Endure','22A','Reinforces Super Armor and shrugs off enemy flinching.'),
-        move('d_provoke','Provoke','22B','Summons five clown spirits that rush enemies ahead.'),
-        move('d_counter','Auto Counter','A+B','Hold Z+X briefly to enter counter stance and parry attacks.'),
-        move('d_tackle','Rushing Attack','623B','High-speed charging tackle through enemy lines.'),
-        move('d_clowns','Mad Clowns','426A','Unleashes a barrage of mad clowns across the screen.'),
-        move('d_thrust','Ground Thrust','air 22B','Dives downward from midair with a piercing sword slam.')),
+        move('d_secbash','Second Bash','26A','Follow-up slash after Dark Bash connects.',(8,1),STR=10),
+        move('d_thrust','Ground Thrust','air 22B','Dive downward from midair with a piercing sword slam.',AGI=20),
+        move('d_counter','Auto Counter','A+B','Hold Z+X briefly to enter counter stance and parry attacks.',STR=20,DEX=10)),
     15: (
         move('k_dash','Dash / Throw Cart','66','High-speed dash. Press 3+X to hurl a Kafra cart forward.'),
-        move('k_cleaver','Cleaver Break','236A','Massive spinning cleaver blast in front of Kafra.'),
-        move('k_bomb','Energy Bomb','236B','Fires a devastating energy orb straight ahead.'),
-        move('k_slow','Cart Slow','22A','Drops a heavy shockwave that slows nearby enemies.'),
-        move('k_blades','The Reign of Blades','22B','Rains a storm of blades across the battlefield.'),
-        move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.'),
-        move('k_branch','Dry Branch','623A','Throws a Dead Branch that erupts with chaotic power.'),
-        move('k_shadow','Shadow Dry Branch','623B','Phases into shadow and unleashes a high-damage Dead Branch.'),
-        move('k_hammer','Hammer Fall','air 6B','Smashes downward from midair with a heavy hammer swing.')),
+        move('k_hammer','Hammer Fall','air 6B','Smash downward from midair with a heavy hammer swing.',STR=20),
+        move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.',INT=20,DEX=10)),
 }
 UNLOCKS = {job: tuple(sorted(_CHAIN + tuple(m for m in moves if m.stats),
                             key=lambda m: max(t for _, t in m.stats))) for job,moves in MOVES.items()}

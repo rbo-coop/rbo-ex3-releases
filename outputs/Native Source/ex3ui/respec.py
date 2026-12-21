@@ -110,7 +110,7 @@ class Draft:
             elif pressed & 12:
                 self.skill(1 if pressed&4 else -1)
             for _,bit in hotkeys.KEYS:
-                if pressed & bit and self.levels[self.sid] and data.bindable(self.sid):
+                if pressed & bit and self.levels[self.sid] and data.bindable(self.sid, self.job):
                     self.bindings.toggle(bit,self.sid)
 
     def paint(self, strict=False):

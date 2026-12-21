@@ -33,6 +33,8 @@ SHORT_NAMES = {
     'dagger':'Dagger Spin', 'upper':'Uppercut', 'dive':'Staff Dive',
     'airhip':'Air Hip', 'finish':'Finisher', 'palm':'Palm Strike',
     'flurry':'Air Flurry', 'lariat':'Lariat',
+    'd_secbash':'2nd Bash', 'd_thrust':'Grd Thrust', 'd_counter':'Counter',
+    'k_hammer':'Hammer', 'k_corp':'Kafra CORP',
 }
 DETAIL = Rect(8, 356, 624, 96)
 
@@ -76,10 +78,10 @@ def unlocked(unlock, view):
     return ok
 
 
-def requirement_text(unlock):
+def requirement_text(unlock, job=None):
     need = ' + '.join(f'{data.STATS[s]} {t}' for s, t in unlock.stats)
     if unlock.skill:
-        need += (' + ' if need else '') + f'{data.SKILLS[unlock.skill[0]].name} Lv {unlock.skill[1]}'
+        need += (' + ' if need else '') + f'{data.skill(job, unlock.skill[0]).name} Lv {unlock.skill[1]}'
     return need
 
 
@@ -280,7 +282,7 @@ def _detail(scene, view):
         u = locked[0] if locked else column[-1]
         cmd = '   '+data.notation_text(u.command) if u.command else ''
         state = 'Needs' if locked else 'Ready'
-        used = c.paragraph((right.x,y,right.w,22),f'{u.name}{cmd}   {state}   {requirement_text(u)}',
+        used = c.paragraph((right.x,y,right.w,22),f'{u.name}{cmd}   {state}   {requirement_text(u, view.job)}',
                            FOCUS if locked else OK,max_lines=2,group=group)
         y += used * font.LINE + 2
         c.text(right.x,y,u.desc,INK,box=(right.x,y,right.w,10),group=group)
