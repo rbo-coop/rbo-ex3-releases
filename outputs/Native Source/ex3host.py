@@ -1080,6 +1080,14 @@ if __name__=='__main__':
    if name!='TITLE' or hashlib.sha256(pixels).hexdigest()==_JP_TITLE_SHA:
     pixels=translated.read_bytes()
   textures[key]=(pixels,w,h)
+ _lobby_bgra_textures={}
+ for _tk in (1236,1237,1238):
+  if _tk in textures:
+   _tp,_tw,_th=textures[_tk]
+   _tb=c.create_string_buffer(_tp)
+   raster.swapBGRA(_tb,len(_tp))
+   _traw=bytes(_tb.raw)
+   _lobby_bgra_textures[_tk]=(_tw,_th,_traw,c.cast(c.c_char_p(_traw),c.c_void_p).value)
  menu_cache.clear();white_cell_cache.clear()
  def paint_layers(dest, hide_solid_white=False, all_layers=False, menu=True):
   live={}
@@ -1230,7 +1238,14 @@ if __name__=='__main__':
   print('title background',leaf,source,'of',count)
  pick_title_background()
  menu_buf=c.create_string_buffer(640*480*4)
- def render(lobby=False,menu=True):
+ def _use_hd_lobby():
+  return bool(interactive and draw_queue and hasattr(window,'presentSized'))
+ def _present_lobby(frame):
+  if len(frame)==1280*960*4 and hasattr(window,'presentSized'):
+   window.presentSized(frame,2)
+  else:
+   window.present(frame)
+ def render(lobby=False,menu=True,hd=None):
   # A frame starts with empty pools. The cursor triangle is taken from a
   # 50-slot list, and the drawer writes through a null pointer once that
   # list is full. Counts used to survive from the previous menu frame.
@@ -1262,6 +1277,11 @@ if __name__=='__main__':
    if read(0x256bd30)[0]==3:call(0x472e30)
    if read(0x256bcb8)[0]:call(0x478070)
    call(0x477ab0);call(0x477130,9,255)
+  use_hd=(_use_hd_lobby() if hd is None else bool(hd)) and lobby and draw_queue
+  if use_hd:
+   draw_queue(None,True,scale=2,menu=menu)
+   if preview:put(0x48fb10,*camera)
+   return hd_buf
   frame=menu_buf
   c.memset(frame,0,len(frame))
   # The tavern room and its people hang off the scene root. The menu card
@@ -1363,7 +1383,7 @@ if __name__=='__main__':
      call(0x43bfe0)
     _clamp_tavern_secret_poses()
   def menu_key(image,allowed):
-   window.present(image)
+   _present_lobby(image)
    last=0
    deadline=time.monotonic()
    while True:
@@ -1374,7 +1394,7 @@ if __name__=='__main__':
     # The class card waits here. Advance the tavern at native 120Hz (2 ticks per 60Hz frame).
     if read(0x22e84ec+0x974)[0]:
      tick_tavern_actors(2)
-     window.present(render(True))
+     _present_lobby(render(True))
     now=time.monotonic()
     deadline=max(deadline+1/60,now)
     if deadline>now:time.sleep(deadline-now)
@@ -1602,6 +1622,7 @@ if __name__=='__main__':
  _UV_FULL=struct.pack('<ffff',0.0,0.0,1.0,1.0)
  _orig_hud_card_ys=(read(0x49d17c)[0],read(0x49d184)[0],read(0x49d18c)[0])
  _tavern_hide_menu=[False]
+ _tavern_hd_render=[False]
  def apply_ui_style_mem():
   global _hud_tex_ver
   if ui_style=='modern':
@@ -1825,12 +1846,36 @@ if __name__=='__main__':
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
  _DOPPEL_ST8_PATCH=struct.pack('<8i',127,15,-1,-1,-1,-1,-1,-1)
  _SECRET_ACT_SKILL={
-  14:{63:8,56:9,70:10,72:11,94:3,97:4},
-  15:{68:8,96:9,70:10,75:11,90:3,93:4},
+  14:{63:8,64:8,56:9,70:10,72:11,94:3,97:4},
+  15:{68:8,96:9,70:10,75:11,57:11,90:3,93:4},
  }
- _SECRET_ACT_STAT={
-  14:{82:((0,20),(4,10))},
-  15:{81:((3,20),(4,10))},
+ # Exact set_command_check_data records inside DOPPELGANGER.FOB / KAFRA.FOB.
+ # Each tuple: (raw_bytes, required_skill_ids, required_stat_thresholds).
+ # When a player slot hasn't learned a move, overwriting flags (int at +12) -> 0
+ # BEFORE 0x43bea0 disables the command natively: 0 SP spent, 0 animation flash,
+ # clean normal-attack fallback, while Boss Doppelganger & Boss Kafra stay untouched.
+ _SECRET_FOB_CMDS={
+  14:(
+   (struct.pack('<13i',1,1,1,3,0,1,7,3,-1,-1,0,63,-1),(8,),()),               # Dark Bash (236+X)
+   (struct.pack('<13i',150,0,0,3,-1,-1,-1,-1,-1,-1,0,64,-1),(8,),((0,10),)),  # Second Bash (26+Z, STR>=10)
+   (struct.pack('<13i',3,1,0,3,0,1,7,3,-1,-1,0,56,-1),(9,),()),               # Dark Magnum (236+Z)
+   (struct.pack('<13i',4,1,3,3,0,1,7,3,-1,-1,0,72,-1),(11,),()),              # Dark Endure (22+Z)
+   (struct.pack('<13i',5,1,4,3,0,1,7,3,-1,-1,0,70,-1),(10,),()),              # Clown Provoke (22+X)
+   (struct.pack('<17i',140,1,22,3,0,1,-1,-1,-1,0,75,1,1,-1,0,82,-1),(),((0,20),(4,10))),  # Auto Counter (Z+X)
+   (struct.pack('<13i',125,1,4,4,0,1,7,3,-1,-1,0,65,-1),(),((1,20),)),        # Ground Thrust (air 22+X)
+   (struct.pack('<13i',130,1,33,3,0,1,7,3,-1,-1,0,94,-1),(3,),()),            # Rushing Attack (623+X)
+   (struct.pack('<13i',160,1,29,3,0,1,7,3,-1,-1,0,97,-1),(4,),()),            # Mad Clowns (426+Z)
+  ),
+  15:(
+   (struct.pack('<15i',10,1,0,3,0,1,7,3,-1,3,10,-1,0,68,-1),(8,),()),         # Cleaver Break (236+Z)
+   (struct.pack('<15i',80,1,1,3,0,1,7,3,-1,3,0,-1,0,96,-1),(9,),()),          # Energy Bomb (236+X)
+   (struct.pack('<15i',30,1,3,3,0,1,7,3,-1,3,5,-1,0,70,-1),(10,),()),         # Cart Slow (22+Z)
+   (struct.pack('<15i',40,1,4,3,0,1,7,3,-1,3,5,-1,0,75,-1),(11,),()),         # Reign of Blades (22+X)
+   (struct.pack('<15i',20,1,5,3,0,1,7,3,-1,3,5,-1,0,57,-1),(10,11),()),       # 22+Z+X combo
+   (struct.pack('<15i',50,1,22,3,0,1,7,3,-1,3,2,-1,0,81,-1),(),((3,20),(4,10))),  # Kafra CORP. (Z+X)
+   (struct.pack('<15i',60,1,32,3,0,1,7,3,-1,3,0,-1,0,90,-1),(3,),()),         # Dry Branch (623+Z)
+   (struct.pack('<15i',70,1,33,3,0,1,7,3,-1,3,0,-1,0,93,-1),(4,),()),         # Shadow Dry Branch (623+X)
+  ),
  }
 
  def _reset_arena_pre_go_guard():
@@ -1929,7 +1974,7 @@ if __name__=='__main__':
     put(0xbd3fb0+4*s,ex3ui.data.chara_id(j))
 
  def _patch_secret_player_slots():
-  """Apply player-only runtime bug fixes to player slots 0..2 without touching enemy/boss slots 10..49."""
+  """Apply player-only runtime bug fixes and FOB command gating to player slots 0..2 without touching enemy/boss slots 10..49."""
   _secret_run_ticks[:]=[0,0,0]
   _secret_regen_ticks[:]=[0,0,0]
   ps=read(0xadff5c,3)
@@ -1939,22 +1984,42 @@ if __name__=='__main__':
    cdata=0x22ebda0+s*0x734c
    cid=read(cdata+4)[0]
    p=ps[s]
-   if j==14 and cid==68:
-    # Fix Doppelganger Stage 8 glitch: neutralize L0[2000] SetEnemyParam(1) (40000 HP, gd=0, boss armor)
-    # ONLY in this player slot's own FOB buffer. Boss Doppelganger (slot 10+) is untouched.
-    fob_h=read(cdata+0x6e94)[0]
-    if 0<=fob_h<64:
-     prog_ptr=read(0x00aadde4+fob_h*0x120)[0]
-     if prog_ptr:
-      try:
-       blob=bytes(u.mem_read(prog_ptr,0x10000))
+   fob_h=read(cdata+0x6e94)[0]
+   if 0<=fob_h<64 and ((j==14 and cid==68) or (j==15 and cid==117)):
+    prog_ptr,prog_sz=read(0x00aadde4+fob_h*0x120,2)
+    if prog_ptr:
+     try:
+      scan_len=min(prog_sz,0x20000) if prog_sz else 0x12000
+      blob=bytes(u.mem_read(prog_ptr,scan_len))
+      if j==14:
+       # Fix Doppelganger Stage 8 glitch: neutralize L0[2000] SetEnemyParam(1) (40000 HP, gd=0, boss armor)
+       # ONLY in this player slot's own FOB buffer. Boss Doppelganger (slot 10+) is untouched.
        off=blob.find(_DOPPEL_ST8_PAT)
        if off!=-1:
         u.mem_write(prog_ptr+off,_DOPPEL_ST8_PATCH)
         print(f"secret-fix: patched player slot {s+1} Doppelganger Stage 8 FOB @ +{hex(off)}")
-      except Exception as err:
-       print("secret-fix: Doppelganger FOB patch skipped",err)
-   elif j==15 and cid==117 and p:
+      # Gate unlearned skills & stat moves natively inside this player slot's FOB command table
+      # BEFORE 0x43bea0 runs set_command_check_data -> 0 SP drain, 0 startup animation, clean normal fallback.
+      ridx=call(0x456790,s)
+      rec=call(0x4562e0,ridx if ridx<30 else s)
+      if rec:
+       bstats=read(rec+0x20,6)
+       bonus=read(rec+0x3c,6)
+       eff=[bstats[k]+bonus[k] for k in range(6)]
+       locked_n=0
+       for pat,req_sids,req_stats in _SECRET_FOB_CMDS.get(j,()):
+        need_lock=(any(read(rec+0x54+4*sid)[0]<=0 for sid in req_sids) or
+                   any(eff[si]<th for si,th in req_stats))
+        if need_lock:
+         off=blob.find(pat)
+         if off!=-1:
+          u.mem_write(prog_ptr+off+12,b'\x00\x00\x00\x00')
+          locked_n+=1
+       if locked_n:
+        print(f"secret-fix: gated {locked_n} unlearned FOB commands for slot {s+1} (job {j})")
+     except Exception as err:
+      print(f"secret-fix: slot {s+1} FOB patch skipped",err)
+   if j==15 and cid==117 and p:
     # Fix Kafra 623+B (Shadow Dry Branch, mot 93) crash: frame 20 ends with op 6 (delete actor!),
     # which frees the player actor slot and crashes/softlocks. Patch ONLY this player slot's DAT
     # frame 20 end=(6,0) -> (0,0) (return cleanly to idle). Boss Kafra (slot 10+) is untouched.
@@ -1967,7 +2032,7 @@ if __name__=='__main__':
      print("secret-fix: Kafra mot 93 patch skipped",err)
 
  def _tick_secret_player_fixes(slot_bits):
-  """Per-tick player-only fixes, skill/stat unlock gating, and skill-level scaling for Doppelganger & Kafra."""
+  """Per-tick player-only fixes and skill-level scaling for Doppelganger & Kafra."""
   if not any(j in ex3ui.data.SECRET_JOBS for j in _active_ui_jobs):return
   ps=read(0xadff5c,3)
   locked=bool(read(0x2563c18)[0] or read(0xadeafc)[0] or read(0xadff7c)[0])
@@ -1982,25 +2047,11 @@ if __name__=='__main__':
    act=u.mem_read(p+0x60,1)[0]
    frm=u.mem_read(p+0x61,1)[0]
    st_p=read(p+0x814)[0]
-   # Look up this player's save record for real Skill Tree unlocks, Stat unlocks & Lv 1..10 scaling.
+   # Look up this player's save record for Lv 1..10 skill scaling and passive regen.
    ridx=call(0x456790,s)
    rec=call(0x4562e0,ridx if ridx<30 else s)
    sk_map=_SECRET_ACT_SKILL.get(j,{})
-   st_map=_SECRET_ACT_STAT.get(j,{})
-   active_lv=0
-   if rec and act in sk_map:
-    req_sid=sk_map[act]
-    active_lv=read(rec+0x54+4*req_sid)[0]
-    if active_lv<=0 and frm==0:
-     u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
-     act=0;frm=0
-   elif rec and act in st_map and frm==0:
-    bstats=read(rec+0x20,6)
-    bonus=read(rec+0x3c,6)
-    eff=[bstats[k]+bonus[k] for k in range(6)]
-    if any(eff[si]<th for si,th in st_map[act]):
-     u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
-     act=0;frm=0
+   active_lv=read(rec+0x54+4*sk_map[act])[0] if (rec and act in sk_map) else 0
    if st_p and rec:
     lv5=min(10,read(rec+0x54+4*5)[0])
     base_pct=100+3*lv5
@@ -2298,7 +2349,7 @@ if __name__=='__main__':
     for layer in range(16):heads[layer*12:layer*12+4]=bytes(4)
   # Every release, blit and unlock removes its cached texture. Rebuild
   # before drawing whenever any current surface is missing from the cache.
-  if tex_table is None or len(textures_live)!=len(surfs) or len(tex_table)!=len(surfs)+len(hud_textures) or _tex_table_ver!=_hud_tex_ver:
+  if tex_table is None or len(textures_live)!=len(surfs) or len(tex_table)!=len(surfs)+len(hud_textures)+len(_lobby_bgra_textures) or _tex_table_ver!=_hud_tex_ver:
    table=[]
    for key,d in surfs.items():
     ov=hud_overrides.get(key)
@@ -2333,6 +2384,9 @@ if __name__=='__main__':
     table.append(Tex(addresses[key],d[3],d[2],key&0xffffffff))
    for hkey,(hw,hh,_hraw,hptr) in hud_textures.items():
     table.append(Tex(hptr,hw,hh,hkey&0xffffffff))
+   for lkey,(lw,lh,_lraw,lptr) in _lobby_bgra_textures.items():
+    if lkey not in surfs:
+     table.append(Tex(lptr,lw,lh,lkey&0xffffffff))
    table.sort(key=lambda item:item.key)
    tex_table=(Tex*len(table))(*table)
    _tex_table_ver=_hud_tex_ver
@@ -2362,11 +2416,19 @@ if __name__=='__main__':
   fade=read(0x255fa28)[0]
   alpha,red,green,blue=read(0x255fa4c)[0],read(0x255fa40)[0],read(0x255fa44)[0],read(0x255fa48)[0]
   if fade and alpha>=255 and not (red|green|blue):
-   c.memset(frame_buf,0,len(frame_buf))
-   image=frame_buf
+   if _tavern_hd_render[0]:
+    c.memset(hd_buf,0,len(hd_buf))
+    image=None
+   else:
+    c.memset(frame_buf,0,len(frame_buf))
+    image=frame_buf
+  elif _tavern_hd_render[0]:
+   draw_queue(scale=2,menu=not _tavern_hide_menu[0])
+   image=None
   else:image,_=draw_queue(menu=not _tavern_hide_menu[0])
-  back=read(0xa33ab8)[0]
-  u.mem_write(surfs[back][9],image.raw)
+  if image is not None:
+   back=read(0xa33ab8)[0]
+   u.mem_write(surfs[back][9],image.raw)
   scene_submissions.append(head)
   setreg(UC_X86_REG_EAX,1);setreg(UC_X86_REG_ESP,sp+4);setreg(UC_X86_REG_EIP,ret)
  u.hook_add(UC_HOOK_CODE,submit_scene,begin=0x413d40,end=0x413d40)
@@ -2890,8 +2952,9 @@ if __name__=='__main__':
    if k&0x10000:sess.send_abort("Peer cancelled.");return "Cancelled."
    if all(s in sess.ready_slots for s in slots):break
    if time.monotonic()>deadline_r:sess.send_abort("Sync timeout.");return "Timed out waiting for peer."
-   ls_buf,_=battle_frame(1)
-   window.presentSized(ls_buf,1)
+   ls_scale=window.battleScale()
+   ls_buf,_=battle_frame(ls_scale)
+   window.presentSized(ls_buf,ls_scale)
    time.sleep(0.016)
   window.caption(f"RBO EX3 (Lockstep Beta · {sess.code})   |   {len(slots)}P   |   T chat   |   Esc twice to leave".encode())
   ls_tick=0;prev_k=0x3ffff;last_esc=0.0;last_h=0;last_ht=-1
@@ -3728,7 +3791,7 @@ if __name__=='__main__':
   # Playing has to keep drawing this fade. A long stretch with no window
   # update is what gets the app force-quit.
   if interactive and t%4==0:
-   window.present(render(True))
+   _present_lobby(render(True,menu=(ui_style!='modern')))
    if window.pollKeys()<0:raise SystemExit
   put(gate+0x8010,16 if t in (145,175) else 0);put(gate+0x8050,read(gate+0x8010)[0])
   assert call(0x40b380)==1
@@ -3823,6 +3886,19 @@ if __name__=='__main__':
   if deadline[0]>now:time.sleep(deadline[0]-now)
  _hd_scene_buf=[None]
  def present_scene(raw,scene,hd_blits=None):
+  if len(raw)==1280*960*4 and hasattr(window,'presentSized'):
+   if _hd_scene_buf[0] is None:_hd_scene_buf[0]=bytearray(1280*960*4)
+   out=_hd_scene_buf[0]
+   out[:]=raw
+   ex3ui.present(out,scene,scale=2)
+   if hd_blits:
+    for bgra,bw,bh,bx,by in hd_blits:
+     bstride=bw*4
+     for row in range(bh):
+      do=((by+row)*1280+bx)*4
+      out[do:do+bstride]=bgra[row*bstride:(row+1)*bstride]
+   window.presentSized((c.c_char*len(out)).from_buffer(out),2)
+   return
   buf=bytearray(raw)
   ex3ui.present(buf,scene)
   if hd_blits and hasattr(window,'presentSized'):
@@ -3917,10 +3993,10 @@ if __name__=='__main__':
    def draw(key,build,hd_rows=True):
     sync_sheet_portraits()
     tick_tavern_actors(2)
-    raw=render(True)
+    raw=render(True,menu=False)
     # Wait until EX3's class card has fully faded in (~70 engine ticks) if sheet portraits weren't loaded.
     if card[1]>=70 and card[0] not in portraits_final:
-     portraits[card[0]]=ex3ui.party.crop_portrait(raw)
+     portraits[card[0]]=ex3ui.party.crop_portrait(render(True,menu=True,hd=False))
      portraits_final.add(card[0])
     hd_blits=ex3ui.party.hd_portrait_blits(model,hd_big,hd_small,include_rows=hd_rows) if hd_big else None
     present_scene(raw,cache.get((key,model.state_key(),tuple(sorted(portraits_final))),build),hd_blits=hd_blits)
@@ -4004,7 +4080,7 @@ if __name__=='__main__':
      if pressed&16:return
      if pressed&3 in (1,2):tap(pressed&3)
      tick_tavern_actors(2)
-     window.present(render(True))
+     _present_lobby(render(True))
     previous=key
     now=time.monotonic()
     deadline=max(deadline+1/60,now)
@@ -4072,9 +4148,9 @@ if __name__=='__main__':
    if read(0x4a5974)[0]==4 and read(0x4a63ec)[0]!=0 and read(0x4a63e8)[0] in (4,6) and '_get_tavern_scene' in globals():
     present_scene(render(True,menu=False),_get_tavern_scene())
    else:
-    window.present(render(True,menu=False))
+    _present_lobby(render(True,menu=False))
   else:
-   window.present(render(True))
+   _present_lobby(render(True))
  manual=interactive and (not os.getenv("EX3_TEST_MUTE") or os.getenv("EX3_MANUAL_TEST"))
  def has_profile():
   job_now=_selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
@@ -4235,11 +4311,11 @@ if __name__=='__main__':
                     5:b"Status (Original UI)   |   Up/Down stat   |   Left/Right edit   |   V Moves   |   C Modern UI",
                     6:b"Skills (Original UI)   |   Up/Down skill   |   Left/Right edit   |   V Moves   |   C Modern UI",
                     7:b"Confirm (Original UI)   |   Z creates character   |   X back   |   C Modern UI"}[state])
-    window.present(render(True))
+    _present_lobby(render(True))
    elif state==4 and not window.typingName():
     typed=typed_name()
     window.caption(f"Name entry   |   {typed or 'Name'}   |   Arrows move   |   Z adds   |   X deletes   |   Tab to type".encode())
-    window.present(render(True))
+    _present_lobby(render(True))
    else:
     window.caption(b"Move guide   |   V or X to return" if guide_open else {4:b"Name entry   |   Type a name   |   Return accepts   |   Esc back to party setup",
                     5:b"Status tree   |   Left/Right stat   |   Up raises   |   Down lowers   |   Z skill tree   |   C Original UI",
@@ -4271,7 +4347,7 @@ if __name__=='__main__':
   print('character created',hex(actor))
   show_page(b"Opening the lobby...")
   for _ in range(110):
-   step(0);step(0);tick_tavern_actors(2);window.present(render(True,menu=(ui_style!='modern')));pace()
+   step(0);step(0);tick_tavern_actors(2);_present_lobby(render(True,menu=(ui_style!='modern')));pace()
    if _%2==0 and window.pollKeys()<0:raise SystemExit
   assert read(0x4a5e78)[0]==2 and field(0x44)[0]==8 and field(0x100c)[0]==0
   step(0)
@@ -4280,7 +4356,7 @@ if __name__=='__main__':
    for _ in range(2):
     if read(0x4a5974)[0]!=3:break
     tick_tavern_actors(1);step(0)
-   window.present(render(True,menu=(ui_style!='modern')));pace()
+   _present_lobby(render(True,menu=(ui_style!='modern')));pace()
    if n%2==0 and window.pollKeys()<0:raise SystemExit
    if read(0x4a5974)[0]!=3:break
   else:raise AssertionError('intro did not finish')
@@ -4289,7 +4365,7 @@ if __name__=='__main__':
    if read(0x4a63e8)[0]==4:break
    assert frame()==1
    if read(0x4a63e8)[0]!=4:assert frame()==1
-   window.present(render(True,menu=(ui_style!='modern')));pace()
+   _present_lobby(render(True,menu=(ui_style!='modern')));pace()
    if _%2==0 and window.pollKeys()<0:raise SystemExit
   else:raise AssertionError('menu did not reach the choice list')
  else:
@@ -4585,9 +4661,9 @@ if __name__=='__main__':
     if _in_tavern_menu():
      present_scene(render(True,menu=False),_get_tavern_scene())
     else:
-     window.present(render(True,menu=False))
+     _present_lobby(render(True,menu=False))
    else:
-    window.present(render(True))
+    _present_lobby(render(True))
    pace()
  else:
   for _ in range(20):assert frame()==1
@@ -4769,19 +4845,33 @@ if __name__=='__main__':
      for channel in (0x14,0x15):call(0x466ab0,sound+channel*0x20)
     _in_tm=(ui_style=='modern' and _in_tavern_menu())
     _tavern_hide_menu[0]=(ui_style=='modern' and read(0x4a5974)[0]==4)
+    _use_vhd=_use_hd_lobby()
+    _tavern_hd_render[0]=_use_vhd
     try:call(0x40f860)
-    finally:_tavern_hide_menu[0]=False
+    finally:
+     _tavern_hide_menu[0]=False
+     _tavern_hd_render[0]=False
     # Scene submission only updates the backing store. The tavern owns
     # its display clock just as the battle and map loops do.
     if _in_tm:
-     _timg=ex3ui.present(bytearray(frame_buf.raw),_get_tavern_scene())
-     window.present((c.c_char*len(_timg)).from_buffer(_timg))
-     if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
-      png(bytes(_timg),work/f'clock-tavern{step}.png')
+     if _use_vhd:
+      present_scene(hd_buf.raw,_get_tavern_scene())
+      if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
+       png(bytes(_hd_scene_buf[0]),work/f'clock-tavern{step}.png')
+     else:
+      _timg=ex3ui.present(bytearray(frame_buf.raw),_get_tavern_scene())
+      window.present((c.c_char*len(_timg)).from_buffer(_timg))
+      if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
+       png(bytes(_timg),work/f'clock-tavern{step}.png')
     else:
-     window.present(frame_buf)
-     if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
-      png(frame_buf.raw,work/f'clock-tavern{step}.png')
+     if _use_vhd:
+      window.presentSized(hd_buf,2)
+      if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
+       png(hd_buf.raw,work/f'clock-tavern{step}.png')
+     else:
+      window.present(frame_buf)
+      if os.getenv('EX3_TAVERN_TEST') and step in (90,240,420,600):
+       png(frame_buf.raw,work/f'clock-tavern{step}.png')
    except Exception as error:
     if os.getenv("EX3_TEST_MUTE"):raise
     print("tavern interrupted",error)

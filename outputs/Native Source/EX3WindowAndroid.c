@@ -44,7 +44,7 @@ static ANativeWindow *g_window = NULL;
 static uint32_t *g_last_fb = NULL;
 static int g_last_scale = 0;
 static atomic_int g_closed = 0;
-static atomic_int g_quality = 2;     /* 2 = 1280x960 HD default (1 = 640x480 SD toggleable) */
+static atomic_int g_quality = 2;     /* 2 = 1280x960 HD locked */
 static atomic_int g_fill = 0;        /* 0 = 4:3 pillarbox (leaves clean margins for touch pad!), 1 = fill */
 static atomic_int g_fps_visible = 1;
 static atomic_int g_in_battle = 0;
@@ -494,8 +494,8 @@ EX3_EXPORT void presentSized(const void *pixels, int scale) {
 }
 
 EX3_EXPORT void present(const void *pixels) { presentSized(pixels, 1); }
-EX3_EXPORT void selectDisplayMode(int mode) { if (mode >= 0 && mode <= 2) atomic_store(&g_quality, mode); }
-EX3_EXPORT int battleScale(void) { return atomic_load(&g_quality) == 2 ? 2 : 1; }
+EX3_EXPORT void selectDisplayMode(int mode) { (void)mode; atomic_store(&g_quality, 2); }
+EX3_EXPORT int battleScale(void) { return 2; }
 EX3_EXPORT void setFpsVisible(int visible) { atomic_store(&g_fps_visible, visible ? 1 : 0); }
 EX3_EXPORT void setBattleState(int active) {
     int v = active ? 1 : 0;

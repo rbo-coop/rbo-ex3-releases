@@ -809,15 +809,13 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, VirtualPadView
             holder.addCallback(this@MainActivity)
         }
         val dispPrefs = getSharedPreferences("rbo_pad_prefs", MODE_PRIVATE)
-        val savedQuality = dispPrefs.getInt("display_quality", 2)
         val savedFill = dispPrefs.getInt("display_fill", 0)
-        NativeBridge.nativeSetQuality(savedQuality)
+        NativeBridge.nativeSetQuality(2)
         NativeBridge.nativeSetFillMode(savedFill)
 
         val pad = VirtualPadView(this).apply {
             listener = this@MainActivity
             fillLabel = if (savedFill != 0) "FILL" else "4:3"
-            qualityLabel = if (savedQuality == 2) "HD" else "SD"
         }
         surfaceView = sv
         virtualPad = pad
@@ -949,13 +947,6 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, VirtualPadView
         getSharedPreferences("rbo_pad_prefs", MODE_PRIVATE).edit().putInt("display_fill", next).apply()
         virtualPad?.fillLabel = if (next != 0) "FILL" else "4:3"
         updateSurfaceAspect()
-    }
-
-    override fun onToggleQuality() {
-        val next = if (NativeBridge.nativeGetQuality() == 2) 1 else 2
-        NativeBridge.nativeSetQuality(next)
-        getSharedPreferences("rbo_pad_prefs", MODE_PRIVATE).edit().putInt("display_quality", next).apply()
-        virtualPad?.qualityLabel = if (next == 2) "HD" else "SD"
     }
 
     override fun onOpenPadSettings() {

@@ -20,7 +20,7 @@ static atomic_uint longGaps;
 unsigned framesVisible(void){return atomic_load(&presentedFrames);}
 unsigned framesWithoutTimestamp(void){return atomic_load(&noTimestamp);}
 unsigned gapsOver25ms(void){return atomic_load(&longGaps);}
-void selectDisplayMode(int mode){if(mode>=0 && mode<=2)quality=mode;}
+void selectDisplayMode(int mode){(void)mode;quality=2;}
 static NSString *screenShader =
 @"#include <metal_stdlib>\n"
 "using namespace metal;\n"
@@ -68,7 +68,7 @@ static BOOL prepareDisplay(void){
     for(int i=0;i<3;i++)available[i]=dispatch_semaphore_create(1);
     return YES;
 }
-int battleScale(void){return quality==2?2:1;}
+int battleScale(void){return 2;}
 static void submitHD(const void *pixels,int scale){
     CGSize size=[view convertSizeToBacking:view.bounds.size];
     if(size.width<1||size.height<1||window.miniaturized)return;

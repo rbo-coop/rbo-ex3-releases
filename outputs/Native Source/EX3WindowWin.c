@@ -72,7 +72,8 @@ static int load_window_state(int *out_fs, RECT *out_rect) {
     fclose(f);
     if (!ok) return 0;
     g_fill = fill ? 1 : 0;
-    if (qual >= 0 && qual <= 2) g_quality = qual;
+    (void)qual;
+    g_quality = 2;
     *out_fs = fs ? 1 : 0;
     if (r - l >= 320 && b - t >= 240) {
         out_rect->left = l; out_rect->top = t; out_rect->right = r; out_rect->bottom = b;
@@ -780,10 +781,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     g_keys = 0;
                     return 0;
                 }
-                if (wp == '1') { g_quality = 0; save_window_state(); }
-                else if (wp == '4') { g_quality = 1; save_window_state(); }
-                else if (wp == '5') { g_quality = 2; save_window_state(); }
-                else if (wp == '6' || wp == VK_F6) { g_fill = !g_fill; save_window_state(); InvalidateRect(g_hwnd, NULL, FALSE); }
+                if (wp == '6' || wp == VK_F6) { g_fill = !g_fill; save_window_state(); InvalidateRect(g_hwnd, NULL, FALSE); }
             }
             int m = vk_mask(wp);
             if (m) { g_keys |= m; if (!repeat) g_taps |= m; return 0; }
@@ -925,8 +923,8 @@ EX3_EXPORT void presentSized(const void *pixels, int scale) {
 }
 
 EX3_EXPORT void present(const void *pixels) { presentSized(pixels, 1); }
-EX3_EXPORT void selectDisplayMode(int mode) { if (mode >= 0 && mode <= 2) g_quality = mode; }
-EX3_EXPORT int battleScale(void) { return g_quality == 2 ? 2 : 1; }
+EX3_EXPORT void selectDisplayMode(int mode) { (void)mode; g_quality = 2; }
+EX3_EXPORT int battleScale(void) { return 2; }
 EX3_EXPORT void setFpsVisible(int visible) { g_fps_visible = visible ? 1 : 0; }
 EX3_EXPORT void scheduleOnlineFrames(void) { g_online_frames = 1; (void)g_online_frames; }
 

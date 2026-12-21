@@ -498,9 +498,6 @@ int pollKeys(void) {
                 }
                 if(!naming && !(e.modifierFlags&NSEventModifierFlagCommand)){
                     if(!e.isARepeat)atomic_store(&lastRawKey,(int)e.keyCode);
-                    if(e.keyCode==18)quality=0; // 1
-                    if(e.keyCode==21)quality=1; // 4
-                    if(e.keyCode==23)quality=2; // 5
                     if(e.keyCode==22 && !e.isARepeat){ // 6: toggle fill vs 4:3
                         fillScreen=!fillScreen;
                         screenLayer.contentsGravity=fillScreen?kCAGravityResize:kCAGravityResizeAspect;

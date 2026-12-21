@@ -47,7 +47,7 @@ class Hook:
 
 
 class ScriptedWindow:
-    HOOKED = ('caption', 'present', 'nextNameKey', 'pollKeys', 'guestPad')
+    HOOKED = ('caption', 'present', 'presentSized', 'nextNameKey', 'pollKeys', 'guestPad')
 
     def __init__(self, lib, scripts, names, battle, prefix, shot_frames, watchdog):
         self.lib, self.scripts, self.names, self.battle = lib, scripts, names, battle
@@ -84,8 +84,7 @@ class ScriptedWindow:
                     self.typed = list(queue[min(self.visits[p], len(queue)) - 1])
             print('caption', text.decode(errors='replace'))
 
-    def _present(self, buf):
-        self.lib.present(buf)
+    def _record_frame(self, buf, scale=1):
         p = self.phase()
         if p is None:
             return
@@ -94,9 +93,25 @@ class ScriptedWindow:
             tag = '-'.join(p.decode().split('|')[0].lower().split()) + str(self.visits[p])
             name = f'{self.prefix}-{tag}' + ('' if self.i == self.shot_frames[0] else f'-{self.i}') + '.png'
             if name not in self.shots:
-                raw = bytes(buf)[:640 * 480 * 4]
+                if scale == 2:
+                    hd = memoryview(bytes(buf)[:1280 * 960 * 4]).cast('I')
+                    sd = bytearray(640 * 480 * 4)
+                    dv = memoryview(sd).cast('I')
+                    for y in range(480):
+                        dv[y * 640:(y + 1) * 640] = hd[y * 2 * 1280:(y * 2 + 1) * 1280:2]
+                    raw = bytes(sd)
+                else:
+                    raw = bytes(buf)[:640 * 480 * 4]
                 self.shots[name] = raw
                 png(raw, shots / name)
+
+    def _present(self, buf):
+        self.lib.present(buf)
+        self._record_frame(buf, 1)
+
+    def _presentSized(self, buf, scale):
+        self.lib.presentSized(buf, scale)
+        self._record_frame(buf, scale)
 
     def _nextNameKey(self):
         return self.typed.pop(0) if self.typed and self.i > 50 else 0

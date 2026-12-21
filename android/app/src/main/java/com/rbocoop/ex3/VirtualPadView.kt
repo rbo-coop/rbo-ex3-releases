@@ -38,7 +38,6 @@ class VirtualPadView @JvmOverloads constructor(
 
     interface Listener {
         fun onToggleFill()
-        fun onToggleQuality()
         fun onOpenPadSettings()
     }
 
@@ -84,7 +83,6 @@ class VirtualPadView @JvmOverloads constructor(
         }
 
     var fillLabel: String = "4:3"
-    var qualityLabel: String = "HD"
 
     // Persistent customizable settings
     var moveType: MovePadType = MovePadType.FLOATING_STICK
@@ -140,7 +138,6 @@ class VirtualPadView @JvmOverloads constructor(
         PillBtn("pause", "PAUSE", 256),
         PillBtn("esc", "ESC", 0x10000),
         PillBtn("fill", "4:3"),
-        PillBtn("qual", "SD"),
         PillBtn("edit", "EDIT"),
         PillBtn("pad", "PAD")
     )
@@ -389,10 +386,13 @@ class VirtualPadView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        topPills[2].label = fillLabel
-        topPills[3].label = qualityLabel
-        topPills[4].label = if (editMode) "DONE" else "EDIT"
-        topPills[5].label = if (padVisible) "PAD" else "PAD+"
+        for (p in topPills) {
+            when (p.id) {
+                "fill" -> p.label = fillLabel
+                "edit" -> p.label = if (editMode) "DONE" else "EDIT"
+                "pad" -> p.label = if (padVisible) "PAD" else "PAD+"
+            }
+        }
 
         if (editMode) {
             canvas.drawColor(Color.argb(115, 10, 8, 12))
@@ -821,7 +821,6 @@ class VirtualPadView @JvmOverloads constructor(
                             "pad" -> { padVisible = !padVisible; return true }
                             "edit" -> { editMode = true; return true }
                             "fill" -> { listener?.onToggleFill(); invalidate(); return true }
-                            "qual" -> { listener?.onToggleQuality(); invalidate(); return true }
                             else -> {
                                 if (p.bit != 0) {
                                     btnPointers[pid] = p.bit
