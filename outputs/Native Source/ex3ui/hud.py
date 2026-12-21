@@ -474,7 +474,7 @@ def render_skill_pill(text: str):
     y = pad_y
     for ln in lines:
         lw_line = font.measure(ln, scale)
-        x = pad_x if len(lines) > 1 else (tw - lw_line) // 2
+        x = pad_x if len(lines) > 1 else (((tw - lw_line) // 2) & ~1)
         _blit_outlined(buf, tw, th, x, y, ln, fg, ol, scale)
         y += line_h + line_gap
     return (tw + 1) // 2, (th + 1) // 2, tw, th, bytes(buf)
@@ -490,7 +490,7 @@ def render_fps_pill(fps: int):
     vw = font.measure(val_txt, scale)
     uw = font.measure(unit_txt, scale)
     gap = 6
-    pad_x, pad_y = 10, 5
+    pad_x, pad_y = 10, 6
     tw = vw + gap + uw + pad_x * 2
     th = 7 * scale + pad_y * 2
     val_rgb = 0x8ef0b8 if val >= 50 else (0xffe078 if val >= 30 else 0xff8888)
@@ -557,17 +557,18 @@ def render_gem_pill(icon_id: int, count: int):
     icon_w = 8 * scale
     icon_h = 10 * scale
     gap = 6
-    pad_x, pad_y = 9, 6
+    pad_x, pad_y = 10, 6
     tw = icon_w + gap + vw + pad_x * 2
-    th = max(icon_h + 6, 7 * scale + pad_y * 2)
+    th = max(icon_h + 8, 7 * scale + pad_y * 2)
     if is_red:
         b_hi, b_lo = 0xff948c, 0x9e4c4a
     else:
         b_hi, b_lo = 0x7ec2ff, 0x446da4
     buf = _draw_pill_bg(tw, th, _bgra(0x243650, 178), _bgra(b_hi, 220), _bgra(b_lo, 200))
     pal = _GEM_PALETTES[0x13 if is_red else 0x14]
+    # Keep all 2x coordinates even so SD (1x) float32 nearest sampling never skips a 2px stroke.
     gx = pad_x
-    gy = (th - icon_h) // 2
+    gy = ((th - icon_h) // 2) & ~1
     for ry, row in enumerate(_GEM_MASK):
         for rx, ch in enumerate(row):
             rgb = pal.get(ch)
@@ -575,7 +576,7 @@ def render_gem_pill(icon_id: int, count: int):
                 _fill_rect(buf, tw, th, gx + rx * scale, gy + ry * scale, scale, scale, _bgra(rgb, 255))
     ol = _bgra(0x142032, 224)
     val_col = 0xff8488 if val == 0 else (0xffd8cc if is_red else 0xeef6ff)
-    ty = (th - 7 * scale) // 2
+    ty = ((th - 7 * scale + 1) // 2) & ~1
     _blit_outlined(buf, tw, th, gx + icon_w + gap, ty, val_txt, _bgra(val_col, 255), ol, scale)
     return (tw + 1) // 2, (th + 1) // 2, tw, th, bytes(buf)
 
@@ -731,7 +732,7 @@ def render_player_card(slot_idx: int, name: str, job_name: str, level: int, hp: 
                 break
 
     # Row 2: HP bar (y=28..47)
-    _blit_outlined(buf, tw, th, 9, 31, 'HP', _bgra(0xff8488 if dead else 0x94ee9a, 255), outline, 2)
+    _blit_outlined(buf, tw, th, 10, 30, 'HP', _bgra(0xff8488 if dead else 0x94ee9a, 255), outline, 2)
     hp_ratio = 0.0 if max_hp <= 0 else hp / max_hp
     if hp_ratio > 0.35:
         hc = (0x6cf094, 0x2ec462, 0x1c8c44, 0xc8ffd8)
@@ -743,14 +744,14 @@ def render_player_card(slot_idx: int, name: str, job_name: str, level: int, hp: 
     _draw_gauge(buf, tw, th, gx, 28, gw, 20, hp, max_hp, *hc)
     hp_txt = 'KO' if eliminated else f'{max(0, int(hp))}/{max(1, int(max_hp))}'
     hp_tw = font.measure(hp_txt, 2)
-    _blit_outlined(buf, tw, th, gx + gw - hp_tw - 8, 31, hp_txt, _bgra(0xff9898 if eliminated else 0xffffff, 255), outline, 2)
+    _blit_outlined(buf, tw, th, (gx + gw - hp_tw - 8) & ~1, 30, hp_txt, _bgra(0xff9898 if eliminated else 0xffffff, 255), outline, 2)
 
     # Row 3: SP bar (y=51..68)
-    _blit_outlined(buf, tw, th, 9, 53, 'SP', _bgra(0x90ccff, 255), outline, 2)
+    _blit_outlined(buf, tw, th, 10, 52, 'SP', _bgra(0x90ccff, 255), outline, 2)
     _draw_gauge(buf, tw, th, gx, 51, gw, 18, sp, max_sp, 0x86d0ff, 0x3e8ef0, 0x225ab0, 0xd4eeff)
     sp_txt = f'{max(0, int(sp))}/{max(1, int(max_sp))}'
     sp_tw = font.measure(sp_txt, 2)
-    _blit_outlined(buf, tw, th, gx + gw - sp_tw - 8, 53, sp_txt, _bgra(0xffffff, 255), outline, 2)
+    _blit_outlined(buf, tw, th, (gx + gw - sp_tw - 8) & ~1, 52, sp_txt, _bgra(0xffffff, 255), outline, 2)
 
     return tw // 2, th // 2, tw, th, bytes(buf)
 
