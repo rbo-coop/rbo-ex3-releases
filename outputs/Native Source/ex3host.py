@@ -1845,7 +1845,6 @@ if __name__=='__main__':
  _secret_run_ticks=[0,0,0]
  _secret_regen_ticks=[0,0,0]
  _secret_dead_notified=[False,False,False]
- _secret_fob_clones=[None,None,None]
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
@@ -2013,53 +2012,54 @@ if __name__=='__main__':
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
-   if j not in ex3ui.data.SECRET_JOBS:
-    cl=_secret_fob_clones[s]
-    if cl is not None:
-     old_h,buf_p,buf_cap=cl
-     if 0<=old_h<64 and bytes(u.mem_read(0x00aadce0+old_h*0x120,8))==b'__p_fob_':
-      u.mem_write(0x00aadce0+old_h*0x120,bytes(0x120))
-     _secret_fob_clones[s]=(None,buf_p,buf_cap)
-    continue
+   if j not in ex3ui.data.SECRET_JOBS:continue
    cdata=0x22ebda0+s*0x734c
    cid=read(cdata+4)[0]
    p=ps[s]
    fob_h=read(cdata+0x6e94)[0]
    if 0<=fob_h<64 and ((j==14 and cid==68) or (j==15 and cid==117)):
-    cl=_secret_fob_clones[s]
-    already_cloned=bool(cl and cl[0]==fob_h and bytes(u.mem_read(0x00aadce0+fob_h*0x120,8))==b'__p_fob_')
-    prog_ptr,prog_sz=read(0x00aadde4+fob_h*0x120,2)
+    already_cloned=(bytes(u.mem_read(0x00aadce0+fob_h*0x120,8))==b'__p_fob_')
+    prog_ptr,prog_sz,fn_cnt,fn_tbl,var_cnt,var_tbl,orig_pinned=read(0x00aadde4+fob_h*0x120,7)
     if prog_ptr and not already_cloned:
      try:
       scan_len=min(prog_sz,0x20000) if prog_sz else 0x12000
       blob=bytes(u.mem_read(prog_ptr,scan_len))
-      # Clone this player slot's FOB bytecode into a private FOB handle + buffer so Boss Doppelganger,
-      # Boss Kafra, NPC Kafra, and other co-op player slots keep their original unmodified FOBs!
-      old_h=cl[0] if cl else None
-      buf_p=cl[1] if cl else 0
-      buf_cap=cl[2] if cl else 0
+      # Clone this player slot's FOB into a genuine CRT-allocated FOB slot (fn_47c23c) so Boss
+      # Doppelganger, Boss Kafra, NPC Kafra, and co-op slots keep unmodified FOBs AND EX3's
+      # native teardown (fn_428100 / fn_429e30 -> fn_47c20d free) frees the clone cleanly on
+      # Return to Tavern / Stage Select / Stage Clear with zero crashes or double-frees.
       new_h=None
-      if old_h is not None and 0<=old_h<64 and bytes(u.mem_read(0x00aadce0+old_h*0x120,8))==b'__p_fob_':
-       new_h=old_h
-      else:
-       for cand_h in range(63,-1,-1):
-        if read(0x00aadde4+cand_h*0x120)[0]==0:
-         new_h=cand_h;break
-      if new_h is not None:
-       need=max(prog_sz,scan_len,0x12000)
-       if not buf_p or buf_cap<need:
-        buf_p=heap_alloc(need,False);buf_cap=need
-       full_len=min(prog_sz,buf_cap) if prog_sz else scan_len
-       u.mem_write(buf_p,bytes(u.mem_read(prog_ptr,full_len)))
-       hdr_bytes=bytearray(u.mem_read(0x00aadce0+fob_h*0x120,0x120))
-       tag=f"__p_fob_{s}__\0".encode('ascii')
-       hdr_bytes[:len(tag)]=tag
-       u.mem_write(0x00aadce0+new_h*0x120,bytes(hdr_bytes))
-       put(0x00aadde4+new_h*0x120,buf_p)
-       put(0x00aaddfc+new_h*0x120,1)  # pinned: avoid double-free of shared fn_tbl/var_tbl on teardown
-       put(cdata+0x6e94,new_h)
-       _secret_fob_clones[s]=(new_h,buf_p,buf_cap)
-       prog_ptr=buf_p
+      for cand_h in range(63,-1,-1):
+       if read(0x00aadde4+cand_h*0x120)[0]==0:
+        new_h=cand_h;break
+      if new_h is not None and prog_sz:
+       new_prog=call(0x47c23c,prog_sz)
+       new_fn=call(0x47c23c,fn_cnt*36) if (fn_cnt and fn_tbl) else 0
+       new_vtbl=call(0x47c23c,var_cnt*8) if (var_cnt and var_tbl) else 0
+       if new_prog and (not fn_cnt or new_fn) and (not var_cnt or new_vtbl):
+        u.mem_write(new_prog,bytes(u.mem_read(prog_ptr,prog_sz)))
+        if new_fn:
+         u.mem_write(new_fn,bytes(u.mem_read(fn_tbl,fn_cnt*36)))
+        if new_vtbl:
+         for vi in range(var_cnt):
+          vcnt,vptr=read(var_tbl+vi*8,2)
+          nvptr=0
+          if vcnt and vptr:
+           nvptr=call(0x47c23c,vcnt*4)
+           if nvptr:u.mem_write(nvptr,bytes(u.mem_read(vptr,vcnt*4)))
+          put(new_vtbl+vi*8,vcnt,nvptr)
+        slot_base=0x00aadce0+new_h*0x120
+        name_buf=bytearray(0x104)
+        tag=f"__p_fob_{s}__\0".encode('ascii')
+        name_buf[:len(tag)]=tag
+        u.mem_write(slot_base,bytes(name_buf))
+        put(slot_base+0x104,new_prog,prog_sz,fn_cnt,new_fn,var_cnt,new_vtbl,orig_pinned)
+        put(cdata+0x6e94,new_h)
+        prog_ptr=new_prog
+       else:
+        if new_prog:call(0x47c20d,new_prog)
+        if new_fn:call(0x47c20d,new_fn)
+        if new_vtbl:call(0x47c20d,new_vtbl)
       if j==14:
        # Fix Doppelganger Stage 8 glitch: neutralize L0[2000] SetEnemyParam(1) (40000 HP, gd=0, boss armor)
        # ONLY in this player slot's own FOB buffer. Boss Doppelganger (slot 10+) is untouched.
