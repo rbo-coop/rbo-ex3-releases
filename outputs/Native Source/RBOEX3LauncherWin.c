@@ -69,6 +69,12 @@ static int has_game_files(const wchar_t *root) {
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, LPWSTR args, int show) {
     (void)hi; (void)prev; (void)args; (void)show;
 
+    HANDLE single_inst = CreateMutexW(NULL, TRUE, L"Local\\RBO_EX3_Launcher_SingleInstance");
+    if (single_inst && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(single_inst);
+        return 0;
+    }
+
     wchar_t exe_path[MAX_PATH], root[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exe_path, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return 1;
@@ -127,6 +133,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, LPWSTR args, int show) {
                    py, root, exe_path);
         DWORD u_rc = 0;
         if (run_proc(upd_cmd, root, 1, NULL, &u_rc) && u_rc == 43) {
+            if (single_inst) CloseHandle(single_inst);
             return 0;
         }
     }
