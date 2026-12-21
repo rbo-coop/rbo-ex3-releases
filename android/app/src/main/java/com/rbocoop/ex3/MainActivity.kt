@@ -1033,7 +1033,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, VirtualPadView
             pad.btnSpacing = v / 100f
             pad.applySpacingToCluster()
         }
-        addSlider("Control Opacity", 20, 100, (pad.opacity * 100f).toInt()) { v ->
+        addSlider("Control Opacity", 0, 100, (pad.opacity * 100f + 0.5f).toInt()) { v ->
             pad.opacity = v / 100f
             pad.refreshLayoutAndSave()
         }

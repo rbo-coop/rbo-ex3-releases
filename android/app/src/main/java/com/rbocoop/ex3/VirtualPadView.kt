@@ -206,7 +206,7 @@ class VirtualPadView @JvmOverloads constructor(
         dpadScale = prefs.getFloat("dpad_scale", 1.05f).coerceIn(0.6f, 1.6f)
         btnScale = prefs.getFloat("btn_scale", 1.0f).coerceIn(0.6f, 1.6f)
         btnSpacing = prefs.getFloat("btn_spacing", 1.18f).coerceIn(0.8f, 1.6f)
-        opacity = prefs.getFloat("opacity", 0.78f).coerceIn(0.2f, 1.0f)
+        opacity = prefs.getFloat("opacity", 0.78f).coerceIn(0.0f, 1.0f)
         deadzone = prefs.getFloat("deadzone", 0.14f).coerceIn(0.05f, 0.35f)
         showSkillRow = prefs.getBoolean("show_skill_row", true)
         if (prefs.getInt("dash_defaults_ver", 0) < 2) {
@@ -382,7 +382,7 @@ class VirtualPadView @JvmOverloads constructor(
         }
     }
 
-    private fun scaledAlpha(baseAlpha: Int): Int = (baseAlpha * opacity).toInt().coerceIn(24, 255)
+    private fun scaledAlpha(baseAlpha: Int): Int = (baseAlpha * opacity).toInt().coerceIn(0, 255)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -442,43 +442,56 @@ class VirtualPadView @JvmOverloads constructor(
 
         if (!padVisible) return
 
+        val drawControls = editMode || opacity > 0.001f
+
         // Draw Movement Pad
-        drawMovementPad(canvas)
+        if (drawControls) {
+            drawMovementPad(canvas)
+        }
 
         // Draw Action & Skill buttons
-        for (i in actionBtns.indices) {
-            val b = actionBtns[i]
-            if (b.isSkill && !showSkillRow) continue
-            if (b.isDash && !showDashBtn) continue
-            val pressed = !editMode && (activeMask and b.bit) != 0
-            val fillA = if (pressed) 240 else scaledAlpha(210)
-            val strokeA = if (pressed) 255 else scaledAlpha(235)
-            paintFill.color = if (pressed) {
-                Color.argb(fillA, 255, 224, 128)
-            } else {
-                Color.argb(fillA, Color.red(b.baseRgb), Color.green(b.baseRgb), Color.blue(b.baseRgb))
-            }
-            paintStroke.color = if (pressed) Color.WHITE else Color.argb(strokeA, 250, 236, 208)
-            paintStroke.strokeWidth = 3f
-            canvas.drawCircle(b.cx, b.cy, b.r, paintFill)
-            canvas.drawCircle(b.cx, b.cy, b.r, paintStroke)
-
-            val textA = if (pressed) 255 else scaledAlpha(255)
-            paintText.color = if (pressed) Color.argb(textA, 24, 16, 10) else Color.argb(textA, 255, 255, 255)
-            paintText.textSize = b.r * 0.72f
-            canvas.drawText(b.label, b.cx, b.cy + b.r * 0.13f, paintText)
-
-            paintSub.color = if (pressed) Color.argb(textA, 42, 28, 16) else Color.argb(scaledAlpha(235), 250, 240, 215)
-            paintSub.textSize = b.r * 0.34f
-            canvas.drawText(b.sub, b.cx, b.cy + b.r * 0.56f, paintSub)
-
-            if (editMode) {
-                paintDash.color = if (dragTarget == DragTarget.BUTTON && dragBtnIndex == i) {
-                    Color.rgb(255, 222, 110)
-                } else {
-                    Color.argb(190, 255, 240, 195)
+        if (drawControls) {
+            for (i in actionBtns.indices) {
+                val b = actionBtns[i]
+                if (b.isSkill && !showSkillRow) continue
+                if (b.isDash && !showDashBtn) continue
+                val pressed = !editMode && (activeMask and b.bit) != 0
+                val fillA = if (pressed) scaledAlpha(240) else scaledAlpha(210)
+                val strokeA = if (pressed) scaledAlpha(255) else scaledAlpha(235)
+                if (fillA > 0) {
+                    paintFill.color = if (pressed) {
+                        Color.argb(fillA, 255, 224, 128)
+                    } else {
+                        Color.argb(fillA, Color.red(b.baseRgb), Color.green(b.baseRgb), Color.blue(b.baseRgb))
+                    }
+                    canvas.drawCircle(b.cx, b.cy, b.r, paintFill)
                 }
-                canvas.drawCircle(b.cx, b.cy, b.r + 7f, paintDash)
+                if (strokeA > 0) {
+                    paintStroke.color = if (pressed) Color.argb(strokeA, 255, 255, 255) else Color.argb(strokeA, 250, 236, 208)
+                    paintStroke.strokeWidth = 3f
+                    canvas.drawCircle(b.cx, b.cy, b.r, paintStroke)
+                }
+
+                val textA = if (editMode) maxOf(scaledAlpha(255), 115) else scaledAlpha(255)
+                if (textA > 0) {
+                    paintText.color = if (pressed) Color.argb(textA, 24, 16, 10) else Color.argb(textA, 255, 255, 255)
+                    paintText.textSize = b.r * 0.72f
+                    canvas.drawText(b.label, b.cx, b.cy + b.r * 0.13f, paintText)
+
+                    val subA = if (editMode) maxOf(scaledAlpha(235), 95) else if (pressed) textA else scaledAlpha(235)
+                    paintSub.color = if (pressed) Color.argb(subA, 42, 28, 16) else Color.argb(subA, 250, 240, 215)
+                    paintSub.textSize = b.r * 0.34f
+                    canvas.drawText(b.sub, b.cx, b.cy + b.r * 0.56f, paintSub)
+                }
+
+                if (editMode) {
+                    paintDash.color = if (dragTarget == DragTarget.BUTTON && dragBtnIndex == i) {
+                        Color.rgb(255, 222, 110)
+                    } else {
+                        Color.argb(190, 255, 240, 195)
+                    }
+                    canvas.drawCircle(b.cx, b.cy, b.r + 7f, paintDash)
+                }
             }
         }
 
@@ -507,7 +520,7 @@ class VirtualPadView @JvmOverloads constructor(
         val cx = if (editMode) dpadBaseCx else dpadCx
         val cy = if (editMode) dpadBaseCy else dpadCy
         val ghostFade = if (moveType == MovePadType.FLOATING_STICK && dpadPointerId == -1 && !editMode) 0.55f else 1.0f
-        fun a(base: Int): Int = (base * opacity * ghostFade).toInt().coerceIn(20, 255)
+        fun a(base: Int): Int = (base * opacity * ghostFade).toInt().coerceIn(0, 255)
 
         if (moveType == MovePadType.CROSS_DPAD) {
             // Crisp tactile 4-arm Cross D-Pad with directional arrows
@@ -559,7 +572,7 @@ class VirtualPadView @JvmOverloads constructor(
                     arrowPath.moveTo(tx, ty + s); arrowPath.lineTo(tx - s * 0.8f, ty - s * 0.7f); arrowPath.lineTo(tx + s * 0.8f, ty - s * 0.7f)
                 }
                 arrowPath.close()
-                paintFill.color = if (active) Color.rgb(28, 18, 10) else Color.argb(a(220), 245, 232, 200)
+                paintFill.color = if (active) Color.argb(a(255), 28, 18, 10) else Color.argb(a(220), 245, 232, 200)
                 canvas.drawPath(arrowPath, paintFill)
             }
             drawArm(1, 1f, 0f)
@@ -601,6 +614,11 @@ class VirtualPadView @JvmOverloads constructor(
         }
 
         if (editMode) {
+            if (opacity < 0.12f) {
+                paintSub.color = Color.argb(115, 252, 236, 194)
+                paintSub.textSize = dpadR * 0.28f
+                canvas.drawText("MOVE", cx, cy + paintSub.textSize * 0.35f, paintSub)
+            }
             paintDash.color = if (dragTarget == DragTarget.DPAD) Color.rgb(255, 222, 110) else Color.argb(200, 255, 240, 195)
             canvas.drawCircle(cx, cy, dpadR + 9f, paintDash)
         }
