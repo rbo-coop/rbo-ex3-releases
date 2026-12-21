@@ -1482,6 +1482,7 @@ if __name__=='__main__':
       sx=max(alive_xs)&0xffffffff
       put(p+0x98,sx);put(p+0xa4,sx)
  def init_party_lives():
+  _hud_card_meta.clear()
   ps=read(0xadff5c,3)
   per=read(0xadff78)[0]
   active=sum(1 for p in ps if p)>1
@@ -2358,12 +2359,14 @@ if __name__=='__main__':
      try:
       ridx=call(0x456790,i)
       rec=call(0x4562e0,ridx if ridx<30 else i)
-      cls=job if job in ex3ui.data.JOBS else read(rec)[0]
+      if i<len(_active_ui_jobs) and _active_ui_jobs[i] in ex3ui.data.JOBS:
+       cls=_active_ui_jobs[i]
+      else:
+       cls=read(rec)[0]
       raw=bytes(u.mem_read(rec+4,16)).split(b'\0',1)[0]
       import unicodedata as _ud
       nm=_ud.normalize('NFKC',raw.decode('cp932','replace')).strip() or f'Player{i+1}'
-      if i<len(_active_ui_jobs) and _active_ui_jobs[i] in ex3ui.data.SECRET_JOBS:jb=ex3ui.data.class_label(_active_ui_jobs[i])
-      elif 2<=cls<=13:jb=ex3ui.data.class_label(cls)
+      if cls in ex3ui.data.JOBS:jb=ex3ui.data.class_label(cls)
       elif cls in (0,1):jb='Novice M' if cls==0 else 'Novice F'
       else:jb=''
      except Exception:
