@@ -2170,7 +2170,8 @@ if __name__=='__main__':
        u.mem_write(df45,struct.pack('<h',79));u.mem_write(df45+6,struct.pack('<h',1));u.mem_write(df45+0xb,bytes([6,255,0]))
      # Populate Doppelganger's missing system/stage motions (player slot only; Boss Doppelganger untouched):
      # - mot 221: Game Over / eliminated lying pose (called by FUN_00446860) -> unused mot 26 f43 (spr=79)
-     # - mot 233: ceiling/pit drop-in (Stage 2 Ant Hell quicksand softlock!) -> copy mot 240 (7-frame fall/land)
+     # - mot 233: ceiling/pit drop-in (Stage 2 Area 8 before Phreeoni waits for all players to reach mot 230!)
+     #            -> copy mot 234 (6-frame fall/land ending with op=0 -> mot 230; mot 240 ended in mot 0 and softlocked!)
      # - mot 220/227: cutscene stand-in / idle -> copy mot 235 / 230
      mtbl=read(dat+4)[0] if dat else 0
      if mtbl:
@@ -2180,7 +2181,7 @@ if __name__=='__main__':
        if df43:
         u.mem_write(df43,struct.pack('<h',79));u.mem_write(df43+6,struct.pack('<h',-1));u.mem_write(df43+0xb,bytes([2,0,0]))
         put(mtbl+221*12,1,0,foff26+43)
-      for dst_m,src_m in ((233,240),(220,235),(227,230)):
+      for dst_m,src_m in ((233,234),(220,235),(227,230)):
        if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
         u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
     except Exception as err:
@@ -2202,15 +2203,20 @@ if __name__=='__main__':
       u.mem_write(kf23,struct.pack('<h',61));u.mem_write(kf23+6,struct.pack('<h',120));u.mem_write(kf23+0xb,bytes([1,0,0]))
       u.mem_write(kf24,struct.pack('<h',61));u.mem_write(kf24+6,struct.pack('<h',1));u.mem_write(kf24+0xb,bytes([6,255,0]))
      # Populate Kafra's missing system/stage motions (player slot only; Boss Kafra untouched):
-     # - mot 50: respawn drop-in (FUN_00446820) -> copy mot 233 (6-frame fall/land)
+     # - mot 50: respawn drop-in (FUN_00446820) -> copy mot 39 (8-frame vertical fall/land ending in mot 0)
+     # - mot 233: Stage 2 Area 8 ceiling drop-in -> patch f05 end=(0,0) to (0,230) so Stage 2 Area 8
+     #            doesn't softlock waiting for all players to reach mot 230 before Phreeoni!
      # - mot 52: stage clear victory pose (FUN_00447720) -> copy mot 230
      # - mot 27: spinning knockdown -> copy patched mot 26; mot 11/37/40 -> copy 10/36/39
      dat=read(p+0x80c)[0]
      mtbl=read(dat+4)[0] if dat else 0
      if mtbl:
-      for dst_m,src_m in ((50,233),(52,230),(27,26),(11,10),(37,36),(40,39)):
+      for dst_m,src_m in ((50,39),(52,230),(27,26),(11,10),(37,36),(40,39)):
        if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
         u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
+     kf233_5=call(0x448500,p,233,5)
+     if kf233_5 and tuple(u.mem_read(kf233_5+0xb,2))==(0,0):
+      u.mem_write(kf233_5+0xb,bytes([0,230]))
      dat=read(p+0x80c)[0]
      btbl=read(dat+12)[0] if dat else 0
      if btbl:
