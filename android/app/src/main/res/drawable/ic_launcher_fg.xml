@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Gold shield crest -->
+    <path
+        android:fillColor="#E8B852"
+        android:pathData="M54,20 L80,30 L78,60 C76,74 66,83 54,88 C42,83 32,74 30,60 L28,30 Z" />
+    <path
+        android:fillColor="#26181A"
+        android:pathData="M54,25 L75,33 L73,59 C71,70 63,78 54,82 C45,78 37,70 35,59 L33,33 Z" />
+    <!-- Crossed bright sword blade -->
+    <path
+        android:fillColor="#F6F2E8"
+        android:pathData="M51,32 L57,32 L56,64 L54,68 L52,64 Z" />
+    <path
+        android:fillColor="#F4C458"
+        android:pathData="M43,62 L65,62 L65,67 L57,67 L57,76 L51,76 L51,67 L43,67 Z" />
+</vector>

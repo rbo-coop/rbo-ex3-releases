@@ -1,0 +1,120 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../../.."
+while [[ ! -d "outputs/Native Source" && "$PWD" != "/" ]]; do cd ..; done
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+mkdir -p work work/lan60
+export PYTHONPATH="$PWD/work/cpu"
+export EX3_LIVE=play
+unset PYTHONOPTIMIZE
+exec >work/live-session.log 2>&1
+unset LAN_RETURN_TITLE
+
+alert() {
+  osascript -e "display dialog \"$1\" with title \"RBO EX3\" buttons {\"OK\"} default button \"OK\"" >/dev/null 2>&1 || true
+}
+
+PY="$(command -v python3 || true)"
+if [[ -z "$PY" ]]; then
+  if osascript -e 'display dialog "Python 3.11+ is required once to run RBO EX3.\n\nOpen python.org to download it?" with title "RBO EX3 — Setup" buttons {"Cancel","Open"} default button "Open"' >/dev/null 2>&1; then
+    open "https://www.python.org/downloads/macos/"
+  fi
+  exit 1
+fi
+
+# Check original game files (launch URL/archive/folder setup dialog if missing)
+has_game_files() {
+  for d in \
+    "outputs/Ragnarok Battle Offline.app/Contents/Resources/Game" \
+    "Game" \
+    "." \
+    "outputs/Game" \
+    "${RBO_GAME_DIR:-/nonexistent}"; do
+    if [[ -f "$d/RBO_Ex3.exe" || -f "$d/RBO_Ex3J.exe" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+if ! has_game_files; then
+  mkdir -p Game
+  "$PY" -u "outputs/Native Source/game_setup.py" --dest "$PWD/Game" || true
+  if ! has_game_files; then
+    exit 0
+  fi
+fi
+
+# Ensure pefile is available (or install into work/lanenv on fresh Macs)
+if ! "$PY" -c "import pefile" >/dev/null 2>&1 && [[ ! -x "work/lanenv/bin/python" ]]; then
+  if osascript -e 'display dialog "First-time setup will install the required Python packages into this folder.\n\nContinue?" with title "RBO EX3 — Setup" buttons {"Cancel","Continue"} default button "Continue"' >/dev/null 2>&1; then
+    "$PY" -m venv work/lanenv && work/lanenv/bin/python -m pip install --upgrade pip && work/lanenv/bin/python -m pip install pefile -r online/requirements-lan.txt || {
+      alert "Setup failed. See work/live-session.log for details."
+      exit 1
+    }
+  else
+    exit 0
+  fi
+fi
+
+OFFLINE_PY="$PY"
+if ! "$PY" -c "import pefile" >/dev/null 2>&1 && [[ -x "work/lanenv/bin/python" ]]; then
+  OFFLINE_PY="work/lanenv/bin/python"
+fi
+
+if [[ "${RBO_SKIP_UPDATE:-0}" != "1" ]]; then
+  upd=0
+  "$OFFLINE_PY" -u 'outputs/Native Source/updater.py' || upd=$?
+  if [[ $upd == 42 ]]; then
+    APP_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+    if [[ "$APP_DIR" == *.app ]]; then
+      RBO_SKIP_UPDATE=1 open -n "$APP_DIR" >/dev/null 2>&1 &
+      exit 0
+    fi
+    export RBO_SKIP_UPDATE=1
+    exec "$0" "$@"
+  fi
+fi
+
+ensure_lanenv() {
+  if [[ -x "work/lanenv/bin/python" ]]; then return 0; fi
+  if osascript -e 'display dialog "Online/LAN hosting needs to install networking packages once.\n\nContinue?" with title "RBO EX3 — Setup" buttons {"Cancel","Continue"} default button "Continue"' >/dev/null 2>&1; then
+    "$PY" -m venv work/lanenv && work/lanenv/bin/python -m pip install --upgrade pip && work/lanenv/bin/python -m pip install pefile -r online/requirements-lan.txt
+    return $?
+  fi
+  return 1
+}
+
+mode="${RBO_LAUNCH_MODE:-10}"
+while true; do
+  case "$mode" in
+    11)
+      ensure_lanenv || { mode=10; continue; }
+      export RBO_ONLINE_MODE=lan
+      game=(work/lanenv/bin/python -u -m online.host)
+      ;;
+    12)
+      ensure_lanenv || { mode=10; continue; }
+      export RBO_ONLINE_MODE=online
+      game=(work/lanenv/bin/python -u -m online.host --online)
+      ;;
+    *)
+      unset RBO_ONLINE_MODE
+      if [[ -x work/lanenv/bin/python && -z "${NO_STANDBY:-}" ]]; then
+        game=(work/lanenv/bin/python -u -m online.host --standby)
+      else
+        game=("$OFFLINE_PY" -u 'outputs/Native Source/ex3host.py')
+      fi
+      ;;
+  esac
+  result=0
+  "${game[@]}" || result=$?
+  if [[ $result == 77 && $mode == 10 ]]; then NO_STANDBY=1; continue; fi
+  if [[ $result == 73 ]]; then export LAN_RETURN_TITLE=1; continue; fi
+  if [[ $result == 74 ]]; then mode=11; unset LAN_RETURN_TITLE; continue; fi
+  if [[ $result == 75 ]]; then mode=12; unset LAN_RETURN_TITLE; continue; fi
+  if [[ $result == 76 ]]; then mode=10; unset LAN_RETURN_TITLE; continue; fi
+  if [[ $result != 0 ]]; then
+    alert "RBO EX3 exited with an error.\nSee work/live-session.log for details."
+  fi
+  exit "$result"
+done

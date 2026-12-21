@@ -1,0 +1,40 @@
+# OS & Python
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+*.log
+dist/
+*.updating
+recomp/gen/
+online/ice.json
+online/turn.json
+online/lobby.json
+RBO EX3.exe
+
+# Large bundled / read-only game archives & backup apps
+outputs/Ragnarok Battle Offline.app/
+outputs/RBO EX3 Native.app/
+outputs/RBO Native.app/
+outputs/EX3 Pre-HD.o7NyKo/
+
+# Ignore everything in work/ (game dumps, Ghidra, Wine, venvs, saves, caches, dylibs)
+# except the English translation patches.
+work/*
+!work/*.EN.fob
+!work/*.EN.bgra
+
+# Android build outputs, local SDK config, and release signing keystore
+android/local.properties
+android/release.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/
+
+# Never commit decompiled pseudocode or local updater config
+Ex3.pseudo.c
+Handlers.pseudo.c
+update.json
+work/

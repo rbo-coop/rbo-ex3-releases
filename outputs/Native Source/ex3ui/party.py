@@ -1,0 +1,437 @@
+"""Hotseat party setup: up to three players, each with a class and a save slot.
+
+Every row is a pair of spinner fields (CLASS, SAVE). Up/Down moves between
+fields, Left/Right changes the focused value, Z starts, X removes a guest."""
+from . import data, font
+from .canvas import Rect
+from .theme import (BLACK, DIM, FAINT, FOCUS, FOCUS_FILL, GOLD, GOLD_DARK, INK, OK,
+                    PANEL, PANEL_HI, PANEL_LO, Scene, chip, hint_bar, window)
+
+import struct
+
+# Face area of the engine's class card, below the card's top border and inside ◄ ► arrows.
+PORTRAIT = Rect(42, 8, 130, 128)
+THUMB_W, THUMB_H = PORTRAIT.w // 2, PORTRAIT.h // 2
+CARD_BOTTOM = 160                   # the class card covers y < 160
+
+# Fine horizontal center tweaks (in C_CREATE02.IMG px) for classes with asymmetric poses/weapons.
+_FACE_X_NUDGE = {12: -14}
+
+
+def crop_portrait(raw):
+    """Copy the portrait out of a rendered 640x480 BGRA frame."""
+    x, y, w, h = PORTRAIT
+    out = bytearray(w * h * 4)
+    for row in range(h):
+        o = ((y + row) * 640 + x) * 4
+        out[row * w * 4:(row + 1) * w * 4] = raw[o:o + w * 4]
+    return bytes(out)
+
+
+def _extract_sheet_portrait(px, sheet_w, job, dw, dh):
+    """Extract one crisp premultiplied-alpha portrait from C_CREATE02.IMG (1024x1024 RGBA)."""
+    col, row = job // 6, job % 6
+    cx0, cy0 = col * 320, row * 160
+    # Center on the median alpha pixel of the head band (y+10..y+95) so weapons don't pull the crop.
+    head_xs = [x for y in range(cy0 + 10, cy0 + 95, 2)
+               for x in range(cx0, cx0 + 320, 2)
+               if px[(y * sheet_w + x) * 4 + 3] > 64]
+    hx = head_xs[len(head_xs) // 2] if head_xs else (cx0 + 160)
+    hx += _FACE_X_NUDGE.get(job, 0)
+    src_h = 150.0
+    src_w = src_h * dw / dh
+    sx0 = max(float(cx0), min(float(cx0 + 320) - src_w, hx - src_w * 0.5))
+    sy0 = float(cy0 + 2)
+    out = bytearray(dw * dh * 4)
+    # Precompute horizontal sample coordinates & weights once for all rows.
+    xs = []
+    for dx in range(dw):
+        sx = sx0 + (dx + 0.5) * src_w / dw - 0.5
+        x0 = max(cx0, min(cx0 + 319, int(sx)))
+        x1 = min(cx0 + 319, x0 + 1)
+        fx = max(0.0, min(1.0, sx - x0))
+        xs.append((x0 * 4, x1 * 4, 1.0 - fx, fx))
+    row_stride = sheet_w * 4
+    inv255 = 1.0 / 255.0
+    for dy in range(dh):
+        t = dy / max(1, dh - 1)
+        bg_r = 28.0 + 14.0 * t
+        bg_g = 34.0 + 16.0 * t
+        bg_b = 48.0 + 20.0 * t
+        sy = sy0 + (dy + 0.5) * src_h / dh - 0.5
+        y0 = max(cy0, min(cy0 + 151, int(sy)))
+        y1 = min(cy0 + 151, y0 + 1)
+        fy = max(0.0, min(1.0, sy - y0))
+        iy = 1.0 - fy
+        r0 = y0 * row_stride
+        r1 = y1 * row_stride
+        do = dy * dw * 4
+        for xo0, xo1, ix, fx in xs:
+            w00 = ix * iy
+            w10 = fx * iy
+            w01 = ix * fy
+            w11 = fx * fy
+            o00 = r0 + xo0
+            o10 = r0 + xo1
+            o01 = r1 + xo0
+            o11 = r1 + xo1
+            a00 = px[o00 + 3] * inv255
+            a10 = px[o10 + 3] * inv255
+            a01 = px[o01 + 3] * inv255
+            a11 = px[o11 + 3] * inv255
+            a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
+            if a > 0.001:
+                aw00 = a00 * w00
+                aw10 = a10 * w10
+                aw01 = a01 * w01
+                aw11 = a11 * w11
+                ia = 1.0 - a
+                fr = int(px[o00] * aw00 + px[o10] * aw10 + px[o01] * aw01 + px[o11] * aw11 + bg_r * ia)
+                fg = int(px[o00 + 1] * aw00 + px[o10 + 1] * aw10 + px[o01 + 1] * aw01 + px[o11 + 1] * aw11 + bg_g * ia)
+                fb = int(px[o00 + 2] * aw00 + px[o10 + 2] * aw10 + px[o01 + 2] * aw01 + px[o11 + 2] * aw11 + bg_b * ia)
+                out[do] = 255 if fb > 255 else fb
+                out[do + 1] = 255 if fg > 255 else fg
+                out[do + 2] = 255 if fr > 255 else fr
+            else:
+                out[do] = int(bg_b)
+                out[do + 1] = int(bg_g)
+                out[do + 2] = int(bg_r)
+            out[do + 3] = 255
+            do += 4
+    return bytes(out)
+
+
+def load_sheet_portraits(img_bytes, size=(PORTRAIT.w, PORTRAIT.h), jobs=range(14)):
+    """Extract crisp BGRA portraits for all jobs directly from CG.PAC:C_CREATE02.IMG."""
+    if not img_bytes or len(img_bytes) < 20:
+        return {}
+    w, h = struct.unpack_from('<II', img_bytes, 12)
+    if w < 960 or h < 960 or len(img_bytes) < 20 + w * h * 4:
+        return {}
+    px = memoryview(img_bytes)[20:20 + w * h * 4]
+    dw, dh = size
+    return {j: _extract_sheet_portrait(px, w, j, dw, dh) for j in jobs}
+
+
+def hd_portrait_blits(model, hd_big, hd_small, include_rows=True):
+    """Return 2x-HD (1280x960) blit tuples (bgra, w, h, x2, y2) for hero + row portraits."""
+    blits = []
+    index, _ = model.focused
+    row = model.rows[index]
+    hero_job = row['job'] if row['job'] is not None else model.rows[0]['job']
+    if hero_job in hd_big:
+        blits.append((hd_big[hero_job], PORTRAIT.w * 2, PORTRAIT.h * 2, 28, 32))
+    if include_rows:
+        for i, r in enumerate(model.rows):
+            j = r['job']
+            if j is not None and j in hd_small:
+                blits.append((hd_small[j], THUMB_W * 2, THUMB_H * 2, 112, (ROW_Y[i] + 12) * 2))
+    return blits
+
+
+def thumbnail(portrait):
+    """Smooth 2x2 box-averaged thumbnail (65x64 BGRA) from a 130x128 portrait."""
+    w, h = PORTRAIT.w, PORTRAIT.h
+    tw, th = THUMB_W, THUMB_H
+    src = memoryview(portrait)
+    out = bytearray(tw * th * 4)
+    stride = w * 4
+    do = 0
+    for ty in range(th):
+        r0 = (ty * 2) * stride
+        r1 = r0 + stride
+        for tx in range(tw):
+            o0 = r0 + tx * 8
+            o1 = r1 + tx * 8
+            out[do] = (src[o0] + src[o0 + 4] + src[o1] + src[o1 + 4]) >> 2
+            out[do + 1] = (src[o0 + 1] + src[o0 + 5] + src[o1 + 1] + src[o1 + 5]) >> 2
+            out[do + 2] = (src[o0 + 2] + src[o0 + 6] + src[o1 + 2] + src[o1 + 6]) >> 2
+            out[do + 3] = 255
+            do += 4
+    return bytes(out)
+
+
+class PartySetup:
+    def __init__(self, slots, leader_job, leader_slot=None):
+        self.slots = slots
+        first = leader_slot or slots.first_used(leader_job) or 1
+        self.rows = [{'job': leader_job, 'slot': first},
+                     {'job': None, 'slot': 1}, {'job': None, 'slot': 1}]
+        self.focus = 1 if slots.exists(leader_job, first) else 0
+        self.names = {}       # row index -> typed name while naming a guest
+
+    # Model -------------------------------------------------------------
+    def fields(self):
+        out = [(0, 'class'), (0, 'save')]
+        if self.rows[0]['job'] is not None:
+            out.append((1, 'class'))
+            if self.rows[1]['job'] is not None:
+                out += [(1, 'save'), (2, 'class')]
+                if self.rows[2]['job'] is not None:
+                    out.append((2, 'save'))
+        return out
+
+    @property
+    def focused(self):
+        fields = self.fields()
+        self.focus = min(self.focus, len(fields) - 1)
+        return fields[self.focus]
+
+    def taken(self, job, slot, index):
+        return any(i != index and r['job'] == job and r['slot'] == slot
+                   for i, r in enumerate(self.rows))
+
+    def _pick_slot(self, index):
+        row = self.rows[index]
+        job = row['job']
+        if job is None:
+            return
+        free = [s for s in data.SLOTS if not self.taken(job, s, index)]
+        used = [s for s in free if self.slots.exists(job, s)]
+        row['slot'] = (used or free)[0]
+
+    def _set_job(self, index, job):
+        self.rows[index]['job'] = job
+        if job is None:
+            for later in range(index + 1, 3):
+                self.rows[later]['job'] = None
+        else:
+            self._pick_slot(index)
+
+    def handle(self, pressed):
+        """pressed: newly pressed pad bits. Returns 'start', 'changed' or None."""
+        index, kind = self.focused
+        row = self.rows[index]
+        if pressed & 16:
+            return 'start'
+        if pressed & 4:
+            self.focus = (self.focus - 1) % len(self.fields())
+            return 'changed'
+        if pressed & 8:
+            self.focus = (self.focus + 1) % len(self.fields())
+            return 'changed'
+        if pressed & 32:
+            if index > 0 and row['job'] is not None:
+                self._set_job(index, None)
+                self.focus = self.fields().index((index, 'class'))
+                return 'changed'
+            return 'back'
+        step = 1 if pressed & 1 else -1 if pressed & 2 else 0
+        if not step:
+            return None
+        if kind == 'class':
+            options = list(data.JOBS) if index == 0 else [None] + list(data.JOBS)
+            current = options.index(row['job'])
+            self._set_job(index, options[(current + step) % len(options)])
+        else:
+            slot = row['slot']
+            for _ in range(3):
+                slot = (slot - 1 + step) % 3 + 1
+                if not self.taken(row['job'], slot, index):
+                    row['slot'] = slot
+                    break
+        return 'changed'
+
+    def players(self):
+        return [(i, r['job'], r['slot']) for i, r in enumerate(self.rows) if r['job'] is not None]
+
+    def state_key(self):
+        return (self.focus, tuple((r['job'], r['slot']) for r in self.rows),
+                tuple(sorted(self.names.items())))
+
+
+# Painting -----------------------------------------------------------------
+ROW_Y = (168, 264, 360)
+ROW_H = 90
+
+
+def _stats_lines(stats):
+    pairs = [f'{data.STATS[i]} {stats[i]}' for i in range(6)]
+    return [pairs[0] + '  ' + pairs[1], pairs[2] + '  ' + pairs[3], pairs[4] + '  ' + pairs[5]]
+
+
+def _save_card(scene, rect, info, chosen, focus, taken_by, group):
+    c = scene.c
+    r = window(scene, rect, group, f'save{info.slot}', opaque=chosen, focus=chosen and focus,
+               fill=FOCUS_FILL if chosen else PANEL)
+    inner = r.inset(5)
+    head = f'SAVE {info.slot}'
+    c.text(inner.x, inner.y, head, GOLD if chosen else DIM, box=(inner.x, inner.y, 48, 10), group=group)
+    if chosen:
+        chip(c, inner.right - font.measure('\u2714') - 6, inner.y - 1, '\u2714', BLACK, OK)
+    if taken_by is not None:
+        c.text(inner.x, inner.y + 22, f'Used by P{taken_by + 1}', FAINT, box=(inner.x, inner.y + 20, inner.w, 12), group=group)
+        return
+    if info.exists:
+        c.text(inner.x, inner.y + 13, info.name, INK, box=(inner.x, inner.y + 12, inner.w, 10), group=group)
+        c.text(inner.x, inner.y + 25, f'Lv {info.level}' if info.level else 'Saved', GOLD, box=(inner.x, inner.y + 24, inner.w, 10), group=group)
+        if info.stats:
+            for i, line in enumerate(_stats_lines(info.stats)):
+                y = inner.y + 36 + i * 9
+                if y + 9 > inner.bottom:
+                    break
+                c.text(inner.x, y, line, DIM, shadow=None, box=(inner.x, y, inner.w, 9), group=group)
+    else:
+        c.text(inner.x, inner.y + 18, 'Empty', FAINT, box=(inner.x, inner.y + 17, inner.w, 11), group=group)
+        c.text(inner.x, inner.y + 32, '+ New character', OK if chosen else DIM,
+               box=(inner.x, inner.y + 31, inner.w, 11), group=group)
+
+
+def _row(scene, model, index, portraits):
+    c = scene.c
+    row = model.rows[index]
+    y = ROW_Y[index]
+    group = f'row{index + 1}'
+    fidx, fkind = model.focused
+    active = fidx == index
+    joinable = index == 0 or model.rows[index - 1]['job'] is not None
+    r = window(scene, (6, y, 628, ROW_H), group, 'panel', focus=active)
+    # Player badge
+    badge = c.mark(group, 'badge', (14, y + 8, 36, ROW_H - 16))
+    c.fill(*badge, GOLD if row['job'] is not None else PANEL_HI)
+    c.text(0, badge.y + (badge.h - 18) // 2, f'P{index + 1}', BLACK if row['job'] is not None else FAINT,
+           scale=2, shadow=None, box=badge, align='center', group=group)
+    # Thumbnail
+    thumb = c.mark(group, 'thumb', (56, y + 12, THUMB_W, THUMB_H))
+    c.frame(thumb.x - 1, thumb.y - 1, thumb.w + 2, thumb.h + 2, GOLD_DARK)
+    job = row['job']
+    if job is not None and job in portraits:
+        c.blit_bgra(thumbnail(portraits[job]), THUMB_W, THUMB_H, thumb.x, thumb.y)
+    else:
+        c.fill(*thumb, PANEL_LO)
+        mark = '?' if job is not None else '-'
+        c.text(0, thumb.y + (thumb.h - 18) // 2, mark, FAINT, scale=2, box=thumb, align='center', group=group)
+    # Class field
+    field = c.mark(group, 'class', (160, y + 8, 146, 28))
+    focus_class = active and fkind == 'class'
+    c.fill(*field, FOCUS_FILL if focus_class else PANEL_LO)
+    c.frame(*field, FOCUS if focus_class else GOLD_DARK)
+    c.text(field.x + 4, field.y + 2, 'CLASS', DIM, shadow=None, box=(field.x + 4, field.y + 2, 60, 9), group=group)
+    if not joinable:
+        value = 'Needs P2'
+    elif job is None:
+        value = 'Not playing'
+    else:
+        value = data.class_label(job)
+    label_box = Rect(field.x + 14, field.y + 14, field.w - 28, 10)
+    c.text(0, label_box.y, value, INK if job is not None else DIM, box=label_box, align='center', group=group)
+    if joinable:
+        arrow = FOCUS if focus_class else GOLD_DARK
+        c.text(field.x + 4, label_box.y, '\u25c4', arrow, group=group)
+        c.text(field.right - 8, label_box.y, '\u25ba', arrow, group=group)
+    # Status line under the class field
+    status = c.mark(group, 'status', (160, y + 42, 146, 40))
+    if job is None:
+        hint = 'Press \u25c4 \u25ba to join' if joinable else 'P2 must join first'
+        c.paragraph(status, hint, FAINT, group=group)
+    else:
+        info = model.slots.info(job, row['slot'])
+        if index in model.names:
+            text = 'Name: ' + (model.names[index] or '_')
+            c.paragraph(status, text, FOCUS, group=group)
+        elif info.exists:
+            c.paragraph(status, f'Continue {info.name}', OK, group=group)
+        else:
+            c.paragraph(status, 'Create a new character in this slot', DIM, group=group)
+    # Save cards
+    if job is not None:
+        focus_save = active and fkind == 'save'
+        for n, slot in enumerate(data.SLOTS):
+            info = model.slots.info(job, slot)
+            other = next((i for i, o in enumerate(model.rows)
+                          if i != index and o['job'] == job and o['slot'] == slot), None)
+            _save_card(scene, (314 + n * 106, y + 8, 100, ROW_H - 16), info,
+                       slot == row['slot'], focus_save, other, group)
+        if focus_save:
+            c.frame(312, y + 6, 316, ROW_H - 12, FOCUS)
+    return r
+
+
+def _hero(scene, model, portraits):
+    c = scene.c
+    group = 'hero'
+    window(scene, (0, 0, 640, CARD_BOTTOM + 4), group, 'panel', opaque=True, fill=PANEL_LO)
+    index, kind = model.focused
+    row = model.rows[index]
+    job = row['job'] if row['job'] is not None else model.rows[0]['job']
+    frame = c.mark(group, 'portrait', (12, 14, PORTRAIT.w + 4, PORTRAIT.h + 4))
+    c.frame(*frame, GOLD)
+    if job in portraits:
+        c.blit_bgra(portraits[job], PORTRAIT.w, PORTRAIT.h, frame.x + 2, frame.y + 2)
+    else:
+        c.fill(*frame.inset(2), PANEL)
+        c.text(0, frame.y + 60, 'Loading portrait', FAINT, box=frame.inset(4), align='center', group=group)
+    x = frame.right + 16
+    tw = 630 - x
+    c.text(x, 10, 'PARTY SETUP', GOLD, scale=2, box=(x, 8, 200, 20), group=group)
+    remote = getattr(model, 'remote', False)
+    c.text(0, 13, 'Online guest' if remote else 'Up to 3 players, one keyboard', DIM,
+           box=(424, 12, 206, 11), align='right', group=group)
+    c.hline(x, 32, 640 - x - 10, GOLD_DARK)
+    who = 'Guest' if remote else f'P{index + 1}'
+    if row['job'] is None:
+        c.text(x, 42, f'{who} \u00b7 Not playing', INK, scale=2, box=(x, 40, tw, 20), group=group)
+        c.paragraph((x, 66, tw, 40), 'Choose a class with \u25c4 \u25ba to add this player. '
+                    'Guests share the stage with P1 and save their own progress.', DIM, group=group)
+        return
+    c.text(x, 42, f'{who} \u00b7 {data.class_label(job)}', INK, scale=2, box=(x, 40, tw, 20), group=group)
+    c.paragraph((x, 66, tw, 22), data.CLASS_BLURB[data.class_index(job)], DIM, group=group)
+    info = model.slots.info(job, row['slot'])
+    box = c.mark(group, 'slot', (x, 94, tw, 62))
+    c.fill(*box, PANEL)
+    c.frame(*box, GOLD_DARK)
+    if info.exists:
+        level = f'  \u00b7  Lv {info.level}' if info.level else ''
+        c.text(box.x + 8, box.y + 6, f'SAVE {info.slot}  \u00b7  {info.name}{level}', GOLD,
+               box=(box.x + 8, box.y + 5, box.w - 16, 10), group=group)
+        if info.stats:
+            for i, name in enumerate(data.STATS):
+                sx = box.x + 8 + i * 66
+                cell = Rect(sx, box.y + 22, 60, 30)
+                c.fill(*cell, PANEL_LO)
+                c.text(0, cell.y + 3, name, DIM, shadow=None, box=cell, align='center', group=group)
+                c.text(0, cell.y + 15, str(info.stats[i]), INK, box=cell, align='center', group=group)
+        else:
+            c.paragraph((box.x + 8, box.y + 22, box.w - 16, 30), 'Saved character. Stats show after loading.', DIM, group=group)
+    else:
+        c.text(box.x + 8, box.y + 6, f'SAVE {info.slot}  \u00b7  Empty', GOLD,
+               box=(box.x + 8, box.y + 5, box.w - 16, 10), group=group)
+        c.paragraph((box.x + 8, box.y + 22, box.w - 16, 34),
+                    'Start here to create a new character: name, then status and skill trees.', DIM, group=group)
+
+
+def paint(model, portraits, strict=False):
+    scene = Scene(strict)
+    _hero(scene, model, portraits)
+    for index in range(3):
+        _row(scene, model, index, portraits)
+    index, kind = model.focused
+    items = [('\u25b2 \u25bc', 'Move'),
+             ('\u25c4 \u25ba', 'Change class' if kind == 'class' else 'Choose save'),
+             ('Z', 'Start')]
+    if index > 0 and model.rows[index]['job'] is not None:
+        items.append(('X', 'Remove player'))
+    else:
+        items.append(('X', 'Title'))
+    hint_bar(scene, items)
+    return scene.finish()
+
+
+def paint_name(model, index, typed, portraits, strict=False):
+    """Name entry for a guest creating a new character."""
+    scene = Scene(strict)
+    _hero(scene, model, portraits)
+    for i in range(3):
+        _row(scene, model, i, portraits)
+    c = scene.c
+    box = window(scene, (120, 200, 400, 110), 'name', 'dialog', opaque=True, focus=True)
+    job = model.rows[index]['job']
+    c.text(0, box.y + 12, f'P{index + 1} \u00b7 {data.class_label(job)} \u00b7 SAVE {model.rows[index]["slot"]}',
+           GOLD, box=box.inset(10), align='center', group='name')
+    c.text(0, box.y + 30, 'Name your character', INK, scale=2, box=box.inset(10), align='center', group='name')
+    field = c.mark('name', 'field', (box.x + 100, box.y + 60, 200, 26))
+    c.fill(*field, PANEL_LO)
+    c.frame(*field, FOCUS)
+    c.text(0, field.y + 4, (typed or '') + '_', INK, scale=2, box=field.inset(4), align='center', group='name')
+    hint_bar(scene, [('A-Z 0-9', 'Type'), ('Delete', 'Erase'), ('Return', 'Accept'), ('Esc', 'Back')])
+    return scene.finish()

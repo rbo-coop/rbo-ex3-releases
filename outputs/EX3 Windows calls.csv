@@ -1,0 +1,154 @@
+DLL,Import,IAT address,Direct references and pointer loads
+WINMM.dll,timeGetTime,0x486274,0x4158c6 movl | 0x41662c calll | 0x4166b3 calll | 0x4166d7 calll | 0x46a610 jmpl | 0x46a991 calll | 0x46a7ba via 0x46a610 | 0x46abb7 via 0x46a610 | 0x46abf1 via 0x46a610
+WINMM.dll,timeBeginPeriod,0x486278,0x46a674 calll
+DDRAW.dll,DirectDrawCreateEx,0x486010,0x47a680 jmpl | 0x415b8c via 0x47a680 | 0x416d21 via 0x47a680 | 0x417bea via 0x47a680
+DINPUT8.dll,DirectInput8Create,0x486018,0x47a686 jmpl | 0x41886d via 0x47a686
+DSOUND.dll,#11,0x486020,0x47c180 jmpl | 0x419b39 via 0x47c180
+SHLWAPI.dll,PathRenameExtensionA,0x4861ac,0x478bea calll
+SHLWAPI.dll,PathCombineA,0x4861b0,0x478bbf calll
+SHLWAPI.dll,PathFileExistsA,0x4861b4,0x478bd5 calll
+SHELL32.dll,SHBrowseForFolderA,0x4861a0,0x4789d9 calll
+SHELL32.dll,SHGetPathFromIDListA,0x4861a4,0x4789ec calll
+IMM32.dll,ImmGetContext,0x486040,0x47c198 jmpl | 0x478b17 via 0x47c198
+IMM32.dll,ImmSetOpenStatus,0x486044,0x47c192 jmpl | 0x478b2f via 0x47c192
+IMM32.dll,ImmAssociateContext,0x486048,0x47c18c jmpl | 0x478b3a via 0x47c18c
+IMM32.dll,ImmGetDefaultIMEWnd,0x48604c,0x47c186 jmpl | 0x478b43 via 0x47c186
+IMM32.dll,ImmReleaseContext,0x486050,0x47c19e jmpl | 0x478b74 via 0x47c19e
+KERNEL32.dll,GetStartupInfoA,0x486058,0x47da21 calll | 0x4815ba calll
+KERNEL32.dll,GetSystemTime,0x48605c,0x47d8bd calll
+KERNEL32.dll,GetTimeZoneInformation,0x486060,0x47d912 calll | 0x483a39 calll
+KERNEL32.dll,HeapReAlloc,0x486064,0x47d792 calll | 0x47e676 calll
+KERNEL32.dll,GetSystemTimeAsFileTime,0x486068,0x47d677 calll
+KERNEL32.dll,RtlUnwind,0x48606c,0x485dc8 jmpl | 0x47c839 via 0x485dc8 | 0x47cacb via 0x485dc8
+KERNEL32.dll,TerminateProcess,0x486070,0x47c700 calll
+KERNEL32.dll,ExitProcess,0x486074,0x47c77a calll | 0x47daba calll
+KERNEL32.dll,IsBadWritePtr,0x486078,0x48260f calll
+KERNEL32.dll,HeapSize,0x48607c,0x47f44b calll
+KERNEL32.dll,GetCommandLineA,0x486080,0x47d9f6 calll
+KERNEL32.dll,GetACP,0x486084,0x480bed jmpl
+KERNEL32.dll,GetOEMCP,0x486088,0x480bd8 jmpl
+KERNEL32.dll,UnhandledExceptionFilter,0x48608c,0x481085 calll
+KERNEL32.dll,FreeEnvironmentStringsA,0x486090,0x48154e calll
+KERNEL32.dll,FreeEnvironmentStringsW,0x486094,0x4814fd calll
+KERNEL32.dll,WideCharToMultiByte,0x486098,0x4814ad movl | 0x482494 calll | 0x4828e8 calll | 0x483aac movl | 0x48572e movl
+KERNEL32.dll,GetEnvironmentStrings,0x48609c,0x48145e calll | 0x481510 calll
+KERNEL32.dll,GetEnvironmentStringsW,0x4860a0,0x481438 movl
+KERNEL32.dll,SetHandleCount,0x4860a4,0x4816fe calll
+KERNEL32.dll,GetStdHandle,0x4860a8,0x4816b9 calll | 0x481888 calll
+KERNEL32.dll,GetFileType,0x4860ac,0x481660 calll | 0x4816c7 calll
+KERNEL32.dll,GetVersion,0x4860b0,0x47d9a8 calll
+KERNEL32.dll,HeapDestroy,0x4860b4,0x47dfa4 calll
+KERNEL32.dll,HeapCreate,0x4860b8,0x47df86 calll
+KERNEL32.dll,VirtualFree,0x4860bc,0x47e259 movl
+KERNEL32.dll,GetCPInfo,0x4860c0,0x480a6d calll | 0x480c78 calll | 0x485971 calll
+KERNEL32.dll,VirtualAlloc,0x4860c4,0x47e6c4 calll | 0x47e750 calll
+KERNEL32.dll,GlobalFree,0x4860c8,0x405978 calll | 0x4059e4 calll | 0x405a81 calll | 0x405ac1 calll | 0x4060b9 calll | 0x406125 calll | 0x4062c9 calll | 0x40663a calll | 0x4195b1 movl | 0x425de2 calll | 0x42695c calll
+KERNEL32.dll,GlobalAlloc,0x4860cc,0x4065a9 calll | 0x425cf1 calll | 0x426904 calll | 0x427044 calll
+KERNEL32.dll,Sleep,0x4860d0,0x413a89 movl | 0x413c01 movl | 0x413d98 movl | 0x4158d8 calll | 0x479f01 calll
+KERNEL32.dll,QueryPerformanceCounter,0x4860d4,0x4158f2 calll | 0x415a3b movl | 0x416511 movl | 0x46a625 calll
+KERNEL32.dll,QueryPerformanceFrequency,0x4860d8,0x4158bc calll | 0x46a698 calll
+KERNEL32.dll,GetProcAddress,0x4860dc,0x47db26 calll | 0x483fab movl
+KERNEL32.dll,LoadLibraryA,0x4860e0,0x483f9f calll
+KERNEL32.dll,GetTickCount,0x4860e4,0x46a460 calll
+KERNEL32.dll,GetWindowsDirectoryA,0x4860e8,0x418650 movl
+KERNEL32.dll,DeleteFileA,0x4860ec,0x456c73 calll
+KERNEL32.dll,SetUnhandledExceptionFilter,0x4860f0,0x4825ce calll | 0x4825e0 calll
+KERNEL32.dll,GetModuleHandleA,0x4860f4,0x418866 calll | 0x47da44 calll | 0x47db16 calll
+KERNEL32.dll,GetFileSize,0x4860f8,0x426867 calll
+KERNEL32.dll,CreateFileA,0x4860fc,0x426787 calll | 0x4267b7 calll | 0x426987 calll | 0x4269c3 calll
+KERNEL32.dll,CreateEventA,0x486100,0x41ab37 movl
+KERNEL32.dll,CloseHandle,0x486104,0x4195d1 movl | 0x4197f1 calll | 0x41a524 movl | 0x41ae97 calll | 0x41afac movl | 0x425dc2 calll | 0x426835 calll | 0x4276d7 calll | 0x4857ee calll
+KERNEL32.dll,UnmapViewOfFile,0x486108,0x419619 calll | 0x425dad calll
+KERNEL32.dll,GetExitCodeThread,0x48610c,0x4197cc movl | 0x41ae72 movl | 0x41afd3 movl
+KERNEL32.dll,SetEvent,0x486110,0x4197c6 calll | 0x41afc0 calll
+KERNEL32.dll,CreateThread,0x486114,0x41ac98 calll
+KERNEL32.dll,WaitForMultipleObjects,0x486118,0x41a8c1 movl
+KERNEL32.dll,ExitThread,0x48611c,0x41a908 calll
+KERNEL32.dll,TerminateThread,0x486120,0x41aab1 calll | 0x41acea calll
+KERNEL32.dll,LeaveCriticalSection,0x486124,0x41aeec calll | 0x41af06 calll
+KERNEL32.dll,EnterCriticalSection,0x486128,0x41aed0 calll
+KERNEL32.dll,DeleteCriticalSection,0x48612c,0x41b029 calll
+KERNEL32.dll,SetFileAttributesA,0x486130,0x456c68 calll
+KERNEL32.dll,ReadFile,0x486134,0x4267ef calll
+KERNEL32.dll,WriteFile,0x486138,0x42681f calll | 0x48188f calll | 0x482253 calll | 0x4822b8 calll
+KERNEL32.dll,SetFilePointer,0x48613c,0x426851 calll | 0x482130 calll
+KERNEL32.dll,CreateSemaphoreA,0x486140,0x42769b calll
+KERNEL32.dll,ReleaseSemaphore,0x486144,0x4278ea calll
+KERNEL32.dll,WaitForSingleObject,0x486148,0x42781e calll
+KERNEL32.dll,GetLocalTime,0x48614c,0x4391f4 calll | 0x4395af calll | 0x443068 calll | 0x443113 calll | 0x478728 calll | 0x47d8b3 calll
+KERNEL32.dll,MultiByteToWideChar,0x486150,0x453fc8 calll | 0x4827ba calll | 0x482812 calll | 0x483968 calll | 0x4839be calll | 0x4859f0 calll | 0x485a4b movl | 0x485ab0 calll
+KERNEL32.dll,lstrcpyA,0x486154,0x45475a calll
+KERNEL32.dll,GetLastError,0x486158,0x48213d calll | 0x4822a0 calll | 0x4822cd calll | 0x4856bb calll | 0x4857f8 calll
+KERNEL32.dll,GetCurrentProcess,0x48615c,0x47c6f9 calll
+KERNEL32.dll,HeapFree,0x486160,0x47c234 calll | 0x47e2de calll | 0x47e6db calll
+KERNEL32.dll,HeapAlloc,0x486164,0x47c2a8 calll | 0x47d751 calll | 0x47dfbe calll | 0x47e6aa calll | 0x484a7e calll
+KERNEL32.dll,GetModuleFileNameA,0x486168,0x481205 calll | 0x4817b2 calll
+KERNEL32.dll,SetEnvironmentVariableA,0x48616c,0x485c57 calll
+KERNEL32.dll,IsBadReadPtr,0x486170,0x4825f3 calll
+KERNEL32.dll,IsBadCodePtr,0x486174,0x482627 calll
+KERNEL32.dll,LCMapStringA,0x486178,0x482739 calll | 0x482782 calll
+KERNEL32.dll,LCMapStringW,0x48617c,0x48271d calll | 0x482828 calll | 0x48285b calll | 0x4828c3 calll
+KERNEL32.dll,GetStringTypeA,0x486180,0x4838fc calll | 0x483930 calll
+KERNEL32.dll,GetStringTypeW,0x486184,0x4838e2 calll | 0x4839d0 calll
+KERNEL32.dll,SetStdHandle,0x486188,0x4849d5 calll
+KERNEL32.dll,RaiseException,0x48618c,0x484e30 calll
+KERNEL32.dll,FlushFileBuffers,0x486190,0x4856b1 calll
+KERNEL32.dll,CompareStringA,0x486194,0x4858c2 calll | 0x485920 calll
+KERNEL32.dll,CompareStringW,0x486198,0x4858a5 calll | 0x485ac8 calll
+USER32.dll,RegisterClassA,0x4861bc,0x47a054 calll
+USER32.dll,PostQuitMessage,0x4861c0,0x47a201 calll
+USER32.dll,DispatchMessageA,0x4861c4,0x4165b0 calll | 0x416660 movl | 0x478af3 calll | 0x479eaf movl | 0x479f3d calll
+USER32.dll,ClientToScreen,0x4861c8,0x41679c calll
+USER32.dll,GetDC,0x4861cc,0x4169e6 calll
+USER32.dll,ReleaseDC,0x4861d0,0x416a04 calll
+USER32.dll,MessageBoxA,0x4861d4,0x415bab calll | 0x43eeb8 calll | 0x43f172 calll | 0x43f203 calll | 0x4402e7 movl | 0x440661 calll | 0x44088b calll | 0x4408cd calll | 0x4545be calll
+USER32.dll,SetWindowLongA,0x4861d8,0x415bf3 movl | 0x43f46d calll | 0x43f48a calll
+USER32.dll,SetRect,0x4861dc,0x415c11 calll | 0x416462 movl | 0x4166fc movl | 0x416800 calll
+USER32.dll,AdjustWindowRect,0x4861e0,0x415c23 calll
+USER32.dll,GetDesktopWindow,0x4861e4,0x415c38 calll
+USER32.dll,GetWindowRect,0x4861e8,0x415c3f calll | 0x43eadd calll | 0x43eb0e calll | 0x43ebb9 calll | 0x43f4c9 calll | 0x478646 movl | 0x4786cf calll
+USER32.dll,MoveWindow,0x4861ec,0x415c60 calll | 0x415cf7 calll | 0x43f4a5 movl
+USER32.dll,GetSystemMetrics,0x4861f0,0x415ce0 movl | 0x43eb89 movl | 0x4786d5 movl
+USER32.dll,GetActiveWindow,0x4861f4,0x4100e8 calll | 0x4158ad calll | 0x419ad9 calll | 0x479ee8 calll
+USER32.dll,ShowCursor,0x4861f8,0x478a49 movl | 0x478a82 movl | 0x47a0c9 calll | 0x47a1f9 calll
+USER32.dll,CreateWindowExA,0x4861fc,0x47a083 calll
+USER32.dll,LoadCursorA,0x486200,0x47a02d calll
+USER32.dll,SetFocus,0x486204,0x4542a0 movl | 0x479ef9 calll | 0x47a0c1 calll
+USER32.dll,CreateDialogParamA,0x486208,0x4405b6 calll
+USER32.dll,AdjustWindowRectEx,0x48620c,0x43f480 calll
+USER32.dll,UpdateWindow,0x486210,0x43f4bd calll | 0x454287 calll | 0x47a0b4 calll
+USER32.dll,SetWindowPos,0x486214,0x43eb78 movl | 0x43f576 calll | 0x454338 calll | 0x4786a4 calll | 0x478710 calll
+USER32.dll,DialogBoxParamA,0x486218,0x427913 calll
+USER32.dll,GetDlgItem,0x48621c,0x427732 calll | 0x4278c1 calll
+USER32.dll,ShowWindow,0x486220,0x427739 calll | 0x4278c8 calll | 0x43f4b6 calll | 0x4405d8 calll | 0x45427b calll | 0x47a0a8 calll
+USER32.dll,SendDlgItemMessageA,0x486224,0x42773f movl | 0x4278aa calll
+USER32.dll,EndDialog,0x486228,0x427797 calll | 0x4277c9 calll | 0x4277f2 calll
+USER32.dll,SendMessageA,0x48622c,0x42785c calll | 0x427880 calll | 0x478ba4 calll
+USER32.dll,KillTimer,0x486230,0x4276c7 calll
+USER32.dll,SetTimer,0x486234,0x4276b1 calll
+USER32.dll,SetDlgItemTextA,0x486238,0x42766e calll | 0x4278d6 calll
+USER32.dll,CharUpperA,0x48623c,0x426934 calll | 0x427bf7 calll | 0x427cba calll
+USER32.dll,InvalidateRect,0x486240,0x4544d5 calll
+USER32.dll,GetCursorPos,0x486244,0x419128 calll
+USER32.dll,ScreenToClient,0x486248,0x419140 calll
+USER32.dll,DestroyWindow,0x48624c,0x43f309 calll | 0x43f3b3 calll | 0x43f713 calll | 0x4405fa calll | 0x440a1b movl | 0x478b4d calll | 0x47a102 calll
+USER32.dll,LoadIconA,0x486250,0x440781 calll | 0x47a01d calll
+USER32.dll,SetForegroundWindow,0x486254,0x454294 calll | 0x4786ab calll
+USER32.dll,DefWindowProcA,0x486258,0x47a169 calll | 0x47a244 calll | 0x47a297 calll | 0x47a2ca calll | 0x47a309 calll | 0x47a35e calll | 0x47a3b1 calll | 0x47a4be calll
+USER32.dll,wsprintfA,0x48625c,0x424306 calll | 0x4285ee calll | 0x428782 calll | 0x428b2f calll | 0x428b4c calll | 0x429a80 calll | 0x429aa4 calll | 0x429af8 calll | 0x429b1c calll | 0x429b3c calll | 0x429cce calll | 0x429d7b calll | 0x42c2d8 calll | 0x43acc5 calll | 0x440b73 movl | 0x440be8 calll | 0x444ca6 movl | 0x4586c4 calll | 0x477278 movl | 0x4772e7 movl | 0x47875d movl
+USER32.dll,PeekMessageA,0x486260,0x41656e movl | 0x416654 movl | 0x478acd calll | 0x479e8c movl | 0x479f14 calll
+USER32.dll,GetMessageA,0x486264,0x416592 calll | 0x416684 calll
+USER32.dll,GetClientRect,0x486268,0x4167ad calll | 0x43f4d5 calll | 0x4544c1 calll
+USER32.dll,TranslateMessage,0x48626c,0x4165a5 calll | 0x41665a movl | 0x478ae8 calll | 0x479ea9 movl | 0x479f32 calll
+GDI32.dll,GetSystemPaletteEntries,0x486028,0x4169fb calll
+GDI32.dll,GetStockObject,0x48602c,0x47a039 calll
+GDI32.dll,TextOutA,0x486030,0x418118 calll | 0x41813b calll | 0x418286 calll | 0x4182a9 calll | 0x41836c calll | 0x41838b calll | 0x4183b5 calll | 0x4183d4 calll
+GDI32.dll,PatBlt,0x486034,0x41809b calll | 0x4181fe calll | 0x4182ef calll | 0x418323 calll
+GDI32.dll,BitBlt,0x486038,0x418060 movl | 0x4181cb movl
+ADVAPI32.dll,RegQueryValueExA,0x486000,0x43b45d calll
+ADVAPI32.dll,RegCloseKey,0x486004,0x43b475 calll
+ADVAPI32.dll,RegOpenKeyExA,0x486008,0x43b439 calll
+ole32.dll,CoInitialize,0x486280,0x440694 calll
+ole32.dll,CoCreateInstance,0x486284,0x453f8b calll
+ole32.dll,CoTaskMemFree,0x486288,0x478a14 calll
+ole32.dll,CoUninitialize,0x48628c,0x440b37 calll

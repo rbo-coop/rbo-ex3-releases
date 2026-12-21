@@ -1,0 +1,42 @@
+name: Build Windows DLLs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'outputs/Native Source/EX3Raster.c'
+      - 'outputs/Native Source/EX3WindowWin.c'
+      - 'outputs/Native Source/RBOEX3LauncherWin.c'
+      - 'recomp/runtime.c'
+      - 'recomp/cpu.h'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile raster.dll and ex3window.dll (MinGW-w64 gcc)
+        shell: bash
+        run: |
+          mkdir -p work/lan60
+          gcc -O3 -ffast-math -Wall -Wextra -Wno-unused-parameter -shared "outputs/Native Source/EX3Raster.c" -o work/raster.dll
+          gcc -O2 -Wall -Wextra -shared "outputs/Native Source/EX3WindowWin.c" -luser32 -lgdi32 -lwinmm -o work/ex3window.dll
+          gcc -O2 -Wall -Wextra -municode -mwindows "outputs/Native Source/RBOEX3LauncherWin.c" -luser32 -lshell32 -o "RBO EX3.exe"
+          cp work/ex3window.dll work/lan60/ex3window.dll
+          ls -lh work/raster.dll work/ex3window.dll work/lan60/ex3window.dll "RBO EX3.exe"
+
+      - name: Syntax-check runtime.c (without generated blocks)
+        shell: bash
+        run: |
+          gcc -O2 -Wall -Wextra -c recomp/runtime.c -o work/runtime.o
+
+      - name: Upload Windows DLL artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rbo-ex3-windows-dlls
+          path: |
+            work/raster.dll
+            work/ex3window.dll
+            RBO EX3.exe
