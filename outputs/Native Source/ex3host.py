@@ -1,6 +1,10 @@
 """Execute selected EX3 graphics routines locally. No native execution of guest code."""
 from pathlib import Path
 import tempfile,re,os,shutil,time as _time,sys as _sys
+for _st in (_sys.stdout,_sys.stderr):
+ if hasattr(_st,'reconfigure'):
+  try:_st.reconfigure(encoding='utf-8',errors='replace')
+  except Exception:pass
 import hashlib,json,struct,pefile
 _LIB_EXT='dll' if _sys.platform=='win32' else ('so' if _sys.platform.startswith('linux') else 'dylib')
 _recomp_root=Path(os.getenv('EX3_ROOT_DIR','').strip()) if os.getenv('EX3_ROOT_DIR','').strip() else Path(__file__).resolve().parents[2]
@@ -1876,31 +1880,33 @@ if __name__=='__main__':
   15:{68:8,96:9,70:10,75:11,57:11,90:3,93:4},
  }
  # Exact set_command_check_data records inside DOPPELGANGER.FOB / KAFRA.FOB.
- # Each tuple: (raw_bytes, required_skill_ids, required_stat_thresholds).
+ # Each tuple: (raw_bytes, required_skill_ids, required_stat_thresholds, sp_cost).
  # When a player slot hasn't learned a move, overwriting flags (int at +12) -> 0
  # BEFORE 0x43bea0 disables the command natively: 0 SP spent, 0 animation flash,
  # clean normal-attack fallback, while Boss Doppelganger & Boss Kafra stay untouched.
+ # Balanced SP costs are injected natively (Kafra's cond type 3 @ +40; Doppelganger's
+ # action op 1 in cmd_entry[5]) so SP checks & deductions work identically to standard classes.
  _SECRET_FOB_CMDS={
   14:(
-   (struct.pack('<13i',1,1,1,3,0,1,7,3,-1,-1,0,63,-1),(8,),()),               # Dark Bash (236+X)
-   (struct.pack('<13i',150,0,0,3,-1,-1,-1,-1,-1,-1,0,64,-1),(8,),((0,10),)),  # Second Bash (26+Z, STR>=10)
-   (struct.pack('<13i',3,1,0,3,0,1,7,3,-1,-1,0,56,-1),(9,),()),               # Dark Magnum (236+Z)
-   (struct.pack('<13i',4,1,3,3,0,1,7,3,-1,-1,0,72,-1),(11,),()),              # Dark Endure (22+Z)
-   (struct.pack('<13i',5,1,4,3,0,1,7,3,-1,-1,0,70,-1),(10,),()),              # Clown Provoke (22+X)
-   (struct.pack('<17i',140,1,22,3,0,1,-1,-1,-1,0,75,1,1,-1,0,82,-1),(),((0,20),(4,10))),  # Auto Counter (Z+X)
-   (struct.pack('<13i',125,1,4,4,0,1,7,3,-1,-1,0,65,-1),(),((1,20),)),        # Ground Thrust (air 22+X)
-   (struct.pack('<13i',130,1,33,3,0,1,7,3,-1,-1,0,94,-1),(3,),()),            # Rushing Attack (623+X)
-   (struct.pack('<13i',160,1,29,3,0,1,7,3,-1,-1,0,97,-1),(4,),()),            # Mad Clowns (426+Z)
+   (struct.pack('<13i',1,1,1,3,0,1,7,3,-1,-1,0,63,-1),(8,),(),25),              # Dark Bash (236+X)
+   (struct.pack('<13i',150,0,0,3,-1,-1,-1,-1,-1,-1,0,64,-1),(8,),((0,10),),12), # Second Bash (26+Z, STR>=10)
+   (struct.pack('<13i',3,1,0,3,0,1,7,3,-1,-1,0,56,-1),(9,),(),35),              # Dark Magnum (236+Z)
+   (struct.pack('<13i',4,1,3,3,0,1,7,3,-1,-1,0,72,-1),(11,),(),28),             # Dark Endure (22+Z)
+   (struct.pack('<13i',5,1,4,3,0,1,7,3,-1,-1,0,70,-1),(10,),(),30),             # Clown Provoke (22+X)
+   (struct.pack('<17i',140,1,22,3,0,1,-1,-1,-1,0,75,1,1,-1,0,82,-1),(),((0,20),(4,10)),18), # Auto Counter (Z+X)
+   (struct.pack('<13i',125,1,4,4,0,1,7,3,-1,-1,0,65,-1),(),((1,20),),15),       # Ground Thrust (air 22+X)
+   (struct.pack('<13i',130,1,33,3,0,1,7,3,-1,-1,0,94,-1),(3,),(),35),           # Rushing Attack (623+X)
+   (struct.pack('<13i',160,1,29,3,0,1,7,3,-1,-1,0,97,-1),(4,),(),55),           # Mad Clowns (426+Z)
   ),
   15:(
-   (struct.pack('<15i',10,1,0,3,0,1,7,3,-1,3,10,-1,0,68,-1),(8,),()),         # Cleaver Break (236+Z)
-   (struct.pack('<15i',80,1,1,3,0,1,7,3,-1,3,0,-1,0,96,-1),(9,),()),          # Energy Bomb (236+X)
-   (struct.pack('<15i',30,1,3,3,0,1,7,3,-1,3,5,-1,0,70,-1),(10,),()),         # Cart Slow (22+Z)
-   (struct.pack('<15i',40,1,4,3,0,1,7,3,-1,3,5,-1,0,75,-1),(11,),()),         # Reign of Blades (22+X)
-   (struct.pack('<15i',20,1,5,3,0,1,7,3,-1,3,5,-1,0,57,-1),(10,11),()),       # 22+Z+X combo
-   (struct.pack('<15i',50,1,22,3,0,1,7,3,-1,3,2,-1,0,81,-1),(),((3,20),(4,10))),  # Kafra CORP. (Z+X)
-   (struct.pack('<15i',60,1,32,3,0,1,7,3,-1,3,0,-1,0,90,-1),(3,),()),         # Dry Branch (623+Z)
-   (struct.pack('<15i',70,1,33,3,0,1,7,3,-1,3,0,-1,0,93,-1),(4,),()),         # Shadow Dry Branch (623+X)
+   (struct.pack('<15i',10,1,0,3,0,1,7,3,-1,3,10,-1,0,68,-1),(8,),(),25),        # Cleaver Break (236+Z)
+   (struct.pack('<15i',80,1,1,3,0,1,7,3,-1,3,0,-1,0,96,-1),(9,),(),30),         # Energy Bomb (236+X)
+   (struct.pack('<15i',30,1,3,3,0,1,7,3,-1,3,5,-1,0,70,-1),(10,),(),25),        # Cart Slow (22+Z)
+   (struct.pack('<15i',40,1,4,3,0,1,7,3,-1,3,5,-1,0,75,-1),(11,),(),35),        # Reign of Blades (22+X)
+   (struct.pack('<15i',20,1,5,3,0,1,7,3,-1,3,5,-1,0,57,-1),(10,11),(),40),      # 22+Z+X combo
+   (struct.pack('<15i',50,1,22,3,0,1,7,3,-1,3,2,-1,0,81,-1),(),((3,20),(4,10)),20), # Kafra CORP. (Z+X)
+   (struct.pack('<15i',60,1,32,3,0,1,7,3,-1,3,0,-1,0,90,-1),(3,),(),35),        # Dry Branch (623+Z)
+   (struct.pack('<15i',70,1,33,3,0,1,7,3,-1,3,0,-1,0,93,-1),(4,),(),55),        # Shadow Dry Branch (623+X)
   ),
  }
 
@@ -2047,11 +2053,11 @@ if __name__=='__main__':
        if read(0x00aadde4+cand_h*0x120)[0]==0:
         new_h=cand_h;break
       if new_h is not None and prog_sz:
-       new_prog=call(0x47c23c,prog_sz)
+       new_prog=call(0x47c23c,prog_sz+512)
        new_fn=call(0x47c23c,fn_cnt*36) if (fn_cnt and fn_tbl) else 0
        new_vtbl=call(0x47c23c,var_cnt*8) if (var_cnt and var_tbl) else 0
        if new_prog and (not fn_cnt or new_fn) and (not var_cnt or new_vtbl):
-        u.mem_write(new_prog,bytes(u.mem_read(prog_ptr,prog_sz)))
+        u.mem_write(new_prog,bytes(u.mem_read(prog_ptr,prog_sz))+bytes(512))
         if new_fn:
          u.mem_write(new_fn,bytes(u.mem_read(fn_tbl,fn_cnt*36)))
         if new_vtbl:
@@ -2117,17 +2123,36 @@ if __name__=='__main__':
        bonus=read(rec+0x3c,6)
        eff=[bstats[k]+bonus[k] for k in range(6)]
        locked_n=0
-       for pat,req_sids,req_stats in _SECRET_FOB_CMDS.get(j,()):
+       sp_wired=[]
+       for pat,req_sids,req_stats,sp_cost in _SECRET_FOB_CMDS.get(j,()):
         need_lock=(any(read(rec+0x54+4*sid)[0]<=0 for sid in req_sids) or
                    any(eff[si]<th for si,th in req_stats))
-        if need_lock:
-         off=blob.find(pat)
-         if off!=-1:
+        off=blob.find(pat)
+        if off!=-1:
+         if need_lock:
           u.mem_write(prog_ptr+off+4,b'\x00\x00\x00\x00')   # unlink from cmd_head
           u.mem_write(prog_ptr+off+12,b'\x00\x00\x00\x00')  # zero state mask (blocks follow-ups too)
           locked_n+=1
+         elif j==15 and sp_cost>0:
+          # Patch Kafra's native condition-3 SP requirement/deduction directly in her cloned FOB.
+          u.mem_write(prog_ptr+off+40,struct.pack('<i',sp_cost))
+         elif j==14 and sp_cost>0:
+          cmd_id=struct.unpack_from('<i',pat,0)[0]
+          mot=struct.unpack_from('<i',pat,len(pat)-8)[0]
+          sp_wired.append((cmd_id,mot,sp_cost))
        call(0x444b40,cdata+0x6e98)
        call(0x4449d0,cdata)
+       if j==14 and sp_wired and prog_sz:
+        # Wire native FUN_0041bae0 case 1 ([1, sp_cost, 0, mot, -1]) into Doppelganger's
+        # command action list using the 512-byte CRT tail of his cloned FOB buffer.
+        sp_base=prog_ptr+prog_sz
+        for wi,(cmd_id,mot,sp_cost) in enumerate(sp_wired):
+         if wi>=24 or not (0<=cmd_id<300):continue
+         ent=read(cdata+0x6e98+(cmd_id+1)*4)[0]
+         if ent:
+          act_ptr=sp_base+wi*20
+          u.mem_write(act_ptr,struct.pack('<5i',1,sp_cost,0,mot,-1))
+          put(ent+20,act_ptr)
        if locked_n:
         print(f"secret-fix: gated {locked_n} unlearned FOB commands for slot {s+1} (job {j})")
      except Exception as err:
@@ -2173,7 +2198,7 @@ if __name__=='__main__':
      # Populate Doppelganger's missing system/stage motions (player slot only; Boss Doppelganger untouched):
      # - mot 221: Game Over / eliminated lying pose (called by FUN_00446860) -> unused mot 26 f43 (spr=79)
      # - mot 233: ceiling/pit drop-in (Stage 2 Area 8 before Phreeoni waits for all players to reach mot 230!)
-     #            -> copy mot 234 (6-frame fall/land ending with op=0 -> mot 230; mot 240 ended in mot 0 and softlocked!)
+     #            -> copy mot 240 (Swordman-identical 7-frame pure fall) with f06 end=(0,230,0)
      # - mot 220/227: cutscene stand-in / idle -> copy mot 235 / 230
      mtbl=read(dat+4)[0] if dat else 0
      if mtbl:
@@ -2183,7 +2208,10 @@ if __name__=='__main__':
        if df43:
         u.mem_write(df43,struct.pack('<h',79));u.mem_write(df43+6,struct.pack('<h',-1));u.mem_write(df43+0xb,bytes([2,0,0]))
         put(mtbl+221*12,1,0,foff26+43)
-      for dst_m,src_m in ((233,234),(220,235),(227,230)):
+      df240_6=call(0x448500,p,240,6)
+      if df240_6 and tuple(u.mem_read(df240_6+0xb,2))==(0,0):
+       u.mem_write(df240_6+0xb,bytes([0,230]))
+      for dst_m,src_m in ((233,240),(220,235),(227,230)):
        if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
         u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
     except Exception as err:

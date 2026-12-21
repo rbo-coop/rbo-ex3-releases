@@ -39,6 +39,8 @@ if not defined HAS_GAME (
 )
 
 set "EX3_LIVE=play"
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8:replace"
 set "PYTHONOPTIMIZE="
 set "LAN_RETURN_TITLE="
 set "MODE=%RBO_LAUNCH_MODE%"

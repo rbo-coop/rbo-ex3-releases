@@ -1,5 +1,9 @@
 """Dedicated launcher. Adapt only the in-memory copy of the offline host."""
 import ctypes as c, gc, os, sys, ipaddress, subprocess, threading, time
+for _st in (sys.stdout, sys.stderr):
+    if hasattr(_st, 'reconfigure'):
+        try: _st.reconfigure(encoding='utf-8', errors='replace')
+        except Exception: pass
 from pathlib import Path
 standby=sys.argv[1:]==['--standby']
 try:
@@ -178,7 +182,7 @@ edit('  menu_music("sakaba")\n  show_page','  lan.thaw("Lobby")\n  menu_music("s
 # Keep online guests loaded through the tavern defeat animation so EX3 awards
 # post-death XP and level-ups to every party member, then save before Check Status opens.
 edit('    if hub==4:checkpoint()', '    if hub==4:\n     checkpoint()\n     guests.checkpoint(globals())\n     lan.thaw("Tavern")')
-edit('   if key<0:checkpoint();raise SystemExit\n   if key&0x10000:\n    time.sleep(0.016);continue\n   key&=~0x20000\n   if check_status(key,b"Tavern', '   if key<0:checkpoint();guests.checkpoint(globals());raise SystemExit\n   if key&0x10000:\n    time.sleep(0.016);continue\n   key&=~0x20000\n   if check_status(key,b"Tavern')
+edit('   if key<0:checkpoint();raise SystemExit\n   if key&0x10000:\n    time.sleep(0.016);t_deadline=time.monotonic();continue\n   key&=~0x20000\n   if check_status(key,b"Tavern', '   if key<0:checkpoint();guests.checkpoint(globals());raise SystemExit\n   if key&0x10000:\n    time.sleep(0.016);t_deadline=time.monotonic();continue\n   key&=~0x20000\n   if check_status(key,b"Tavern')
 edit('   if lobby==3:checkpoint();raise SystemExit(73)\n   if lobby==2:\n    print("tavern returned', '   if lobby==3:checkpoint();guests.checkpoint(globals());raise SystemExit(73)\n   if lobby==2:\n    print("tavern returned')
 edit('   bits=window.pollKeys()\n   if bits<0:checkpoint();raise SystemExit\n   if bits&0x40000:', '''   guests.builds.pump(globals())
    bits=window.pollKeys()
@@ -416,7 +420,7 @@ else:
     edit('  window.openWindow()', '  if not globals().get("_reused_window"):window.openWindow()\n  if invitation:window.inviteLAN(invitation)\n  if not os.getenv("LAN_RETURN_TITLE") and not getattr(lan,"is_noop",False):opening(window)\n  if hasattr(lan,"thaw"):lan.thaw("Title")\n  else:lan.phase="Title"')
     print('Press Command-I to copy the invitation. Host controls menus. Guests choose their own characters. Keep the game focused. Close the game to stop sharing.',flush=True)
     if not standby:
-        log=open('work/lan60/session.log','w',buffering=1)
+        log=open('work/lan60/session.log','w',encoding='utf-8',errors='replace',buffering=1)
         try:os.chmod('work/lan60/session.log',0o600)
         except OSError:pass
         sys.stdout=log

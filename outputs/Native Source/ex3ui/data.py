@@ -619,6 +619,12 @@ def _fmt_sec(ticks):
     return f'{int(round(s))}s' if abs(s - round(s)) < 0.05 else f'{s:.1f}s'
 
 
+_SECRET_SKILL_SP = {
+    14: {8: 25, 9: 35, 3: 35, 10: 30, 11: 28, 4: 55},
+    15: {8: 25, 9: 30, 3: 35, 10: 25, 11: 35, 4: 55},
+}
+
+
 def _skill_stat_at(job, sid, lv):
     """Compact stat string for skill (job, sid) at exact level lv (1..max_level)."""
     if job in SECRET_JOBS:
@@ -629,7 +635,8 @@ def _skill_stat_at(job, sid, lv):
             return f'Regen every {iv:.2f}s (+{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP)'
         if sid == 2:
             return f'Move regen +{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP (stacks w/ Lv7)'
-        return f'{70 + 6 * lv}% skill power'
+        sp = _SECRET_SKILL_SP.get(job, {}).get(sid)
+        return f'{70 + 6 * lv}% skill power \u00b7 {sp} SP' if sp else f'{70 + 6 * lv}% skill power'
 
     # Swordman
     if sid == 5:
@@ -823,25 +830,25 @@ _SCALING_SUMMARY = {
 _SECRET_SCALING_SUMMARY = {
     14: {
         5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
-        8:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
-        9:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
-        3:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        8:  'Per Lv: +6% skill power (76-130%); 25 SP (Second Bash 12 SP).',
+        9:  'Per Lv: +6% skill power (76-130%); 35 SP.',
+        3:  'Per Lv: +6% skill power (76-130%); 35 SP.',
         7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
         2:  'Per Lv: keeps regen active while moving & adds HP/SP regen + tick speed.',
-        10: 'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
-        11: 'Per Lv: +6% skill power (76-130%) while active; stacks with Mastery.',
-        4:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        10: 'Per Lv: +6% skill power (76-130%); 30 SP.',
+        11: 'Per Lv: +6% skill power (76-130%) while active; 28 SP.',
+        4:  'Per Lv: +6% skill power (76-130%); 55 SP.',
     },
     15: {
         5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
-        8:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
-        9:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
-        3:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        8:  'Per Lv: +6% skill power (76-130%); 25 SP.',
+        9:  'Per Lv: +6% skill power (76-130%); 30 SP.',
+        3:  'Per Lv: +6% skill power (76-130%); 35 SP.',
         7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
         2:  'Per Lv: keeps regen active while moving/dashing & adds HP/SP regen.',
-        10: 'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
-        11: 'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
-        4:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        10: 'Per Lv: +6% skill power (76-130%); 25 SP (40 SP combo).',
+        11: 'Per Lv: +6% skill power (76-130%); 35 SP (40 SP combo).',
+        4:  'Per Lv: +6% skill power (76-130%); 55 SP.',
     },
 }
 
