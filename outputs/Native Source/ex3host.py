@@ -5126,14 +5126,14 @@ if __name__=='__main__':
   shown_hub=-1
   step=-1
   tavern_c_held=bool(window.pollKeys()&64)
+  t_deadline=time.monotonic()
   while True:
    step+=1
    if step>=1400 and os.getenv("EX3_TEST_MUTE"):raise TimeoutError("Tavern did not return to the stage map")
-   start=time.monotonic()
    key=window.pollKeys()
    if key<0:checkpoint();raise SystemExit
    if key&0x10000:
-    time.sleep(0.016);continue
+    time.sleep(0.016);t_deadline=time.monotonic();continue
    key&=~0x20000
    if check_status(key,b"Tavern   |   Arrows move   |   Z confirms   |   X cancels"):key=0
    c_down=bool(key&64)
@@ -5145,19 +5145,15 @@ if __name__=='__main__':
    for slot in (1,2):
     put(gate+0x8050+4*slot,0);put(gate+0x8014+16*slot,0)
    try:
-    # The full wrapper polls Windows devices and overwrites the Mac pad.
-    # Drive the active menu at EX3's native 120 Hz tick rate (2 ticks per 60 Hz frame).
-    # During the non-interactive return transition (hub 0/7/8 before menu opens), fast-forward
-    # the fade/walk-in and drain stale sound fade cues (0x14/0x15) so the Tavern UI appears quickly.
+    # Drive both the return-to-tavern transition (0x40b490) and the active Tavern
+    # hub (frame) at EX3's exact native 120 Hz tick rate (2 ticks per 60 Hz frame)
+    # so there is no speedup on entry and no 0.5x slowdown once inside the Tavern.
     k6=key&0x3f
     _sync_tavern_secret_sprites()
-    _cur_hub=read(0x4a5974)[0]
-    _ticks=4 if (_cur_hub in (0,7,8) and read(0x4a63e8)[0]==0) else 2
     lobby=1
-    for _ in range(_ticks):
+    for _ in range(2):
      if lobby!=1:break
      lobby=(frame(k6) if read(0x4a5974)[0]==4 else call(0x40b490))&255
-     if read(0x4a5974)[0]==4:break
     _clamp_tavern_secret_poses()
     # 458600 waits for sound channels 0x14/0x15 to finish fading before opening the Tavern hub.
     # Drain those stale battle-exit fade cues cleanly instead of stalling hub 8 for 4-5 seconds.
@@ -5217,7 +5213,9 @@ if __name__=='__main__':
     if os.getenv("EX3_TEST_MUTE"):raise AssertionError(lobby)
     print("tavern left the hub",lobby)
     break
-   time.sleep(max(0,start+1/60-time.monotonic()))
+   now=time.monotonic()
+   t_deadline=max(t_deadline+1/60,now-1/240)
+   if t_deadline>now:time.sleep(t_deadline-now)
   for _a in (0x4a63e4,0x4a64e8,0x4a5e7c):
    if read(_a)[0] in (1236,1237,1238):put(_a,0)
   call(0x409150,0)
