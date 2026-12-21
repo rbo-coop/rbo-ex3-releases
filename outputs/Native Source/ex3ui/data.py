@@ -103,7 +103,7 @@ SKILLS = {s.sid: s for s in (
     Skill(5, 'Sword Mastery', (0, 6), 'passive', None,
           'Raises physical attack power with swords.'),
     Skill(7, 'Increase HP Recovery', (0, 8), 'passive', None,
-          'Boosts HP regen (+20%/Lv) and unlocks timed-guard HP recovery.'),
+          'Boosts natural HP regen and unlocks timed-guard HP recovery.'),
     Skill(2, 'Moving HP Recovery', (0, 3), 'passive', None,
           'Regenerates HP continuously even while moving or attacking.'),
     Skill(8, 'Bash', (0, 9), 'active', '236B',
@@ -117,10 +117,10 @@ SKILLS = {s.sid: s for s in (
     Skill(11, 'Endure', (0, 12), 'active', '22A',
           'Super armor: prevents flinching on hit (blocks Auto Berserk).'),
     Skill(4, 'Auto Berserk', (0, 5), 'passive', None,
-          'Taking damage below ~25% HP triggers invincibility and high ATK.'),
+          'Taking damage at 25% HP or below triggers invincibility and high ATK.'),
     # Archer ---------------------------------------------------------------
     Skill(12, 'Arrow Crafting', (0, 16), 'active', 'D',
-          'Reload arrows (2 base + 1/Lv). Normal shots spend arrows; skills do not.'),
+          'Reloads arrows (2 base + 1/Lv). Normal shots spend arrows; skills do not.'),
     Skill(14, "Owl's Eye", (0, 18), 'passive', None,
           'Raises DEX (+1 per Lv), increasing bow and arrow skill damage.'),
     Skill(15, "Vulture's Eye", (0, 19), 'passive', None,
@@ -135,7 +135,7 @@ SKILLS = {s.sid: s for s in (
           'Rains a wide arrow volley without spending stock. Works in midair.'),
     # Magician -------------------------------------------------------------
     Skill(20, 'Increase SP Recovery', (1, 1), 'passive', None,
-          'Boosts natural SP regeneration (+8% per Lv).'),
+          'Boosts natural SP regeneration.'),
     Skill(21, 'Napalm Beat', (1, 2), 'active', '*D',
           'Releases a ghost-elemental psychokinetic burst in front of you.'),
     Skill(22, 'Soul Strike', (1, 3), 'active', '22A',
@@ -162,13 +162,13 @@ SKILLS = {s.sid: s for s in (
           'Calls down lightning strikes over a wide area.'),
     # Merchant -------------------------------------------------------------
     Skill(36, 'Increase Weight Limit', (1, 19), 'passive', None,
-          'Raises max arrow/Zeny stock (+5/Lv) and spawns more Vending items.'),
+          'Raises max Zeny/arrow stock and spawns more Vending items.'),
     Skill(39, 'Pushcart', (1, 22), 'active', '22B',
           'Summons your cart (2 Zeny). Needed for Cart Revolution and Vending.'),
     Skill(33, 'Cart Revolution', (1, 16), 'active', '22B',
           'With cart out: heavy cart attack (30 SP; consumes the cart).'),
     Skill(41, 'Vending', (1, 24), 'active', '22D',
-          'With cart out: drops healing items onto the field (5 Zeny).'),
+          'With cart out: drops healing items onto the field (40 SP + 5 Zeny).'),
     Skill(42, 'Mammonite', (1, 25), 'active', '22A',
           'Massive AoE smash (10 Zeny + 40 SP; Male gets super armor).'),
     Skill(35, 'Crazy Uproar', (1, 18), 'active', '236B',
@@ -598,6 +598,270 @@ SKILL_NOTES = {
     56:'30-66 SP.',58:'30-39 SP.',59:'10-19 SP.',61:'15 SP.',62:'30-39 SP.',
     53:'8 down to 4 SP.',66:'10 SP.',63:'20 SP.',
 }
+
+
+# Per-level upgrade scaling (verified directly against EX3 SkillEffect.fob & class FOBs).
+_ENDURE_SEC = (10, 15, 16, 19, 22, 25, 28, 31, 35, 37)
+_VITAL_PCT = (5, 6, 8, 10, 12, 14, 16, 18, 20, 22)
+_ASHOW_SP = (30, 33, 36, 39, 42, 45, 48, 52, 55, 58)
+_ECOAT_DR = ((8, 32), (11, 33), (13, 35), (15, 37), (17, 38),
+             (20, 40), (22, 42), (24, 44), (26, 45), (29, 47))
+_FWALL_SP = (40, 40, 41, 41, 42, 42, 43, 44, 45, 45)
+_CBOLT_SP = (10, 11, 12, 13, 15, 17, 19, 22, 25, 28)
+_INC_AGI_SPD = (4, 8, 12, 16, 20, 24, 32, 36, 40, 45)
+_INC_AGI_SEC = (27, 30, 33, 40, 43, 47, 50, 53, 57, 60)
+_DEC_AGI_SEC = (20, 27, 33, 40, 47, 53, 60, 67, 73, 120)
+_PUSHCART_SPD = (88, 88, 88, 92, 92, 92, 96, 96, 96, 100)
+
+
+def _fmt_sec(ticks):
+    s = ticks / 120.0
+    return f'{int(round(s))}s' if abs(s - round(s)) < 0.05 else f'{s:.1f}s'
+
+
+def _skill_stat_at(job, sid, lv):
+    """Compact stat string for skill (job, sid) at exact level lv (1..max_level)."""
+    if job in SECRET_JOBS:
+        if sid == 5:
+            return f'+{3 * lv}% ATK'
+        if sid == 7:
+            iv = max(30, 130 - 8 * lv) / 60.0
+            return f'Regen every {iv:.2f}s (+{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP)'
+        if sid == 2:
+            return f'Move regen +{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP (stacks w/ Lv7)'
+        return f'{70 + 6 * lv}% skill power'
+
+    # Swordman
+    if sid == 5:
+        return f'+{4 * lv}% sword ATK'
+    if sid == 7:
+        return f'+{5 * lv} HP & +{lv * 0.1:.1f}% MaxHP/tick \u00b7 Guard heal {_VITAL_PCT[lv - 1]}%'
+    if sid == 2:
+        return f'{50 + 20 * lv}% move regen & +{lv * 0.1:.1f}% MaxHP / 8s'
+    if sid == 8:
+        return f'{104 + 16 * lv}% dmg \u00b7 30 SP'
+    if sid == 9:
+        return f'{100 + 15 * lv}% dmg \u00b7 40 SP'
+    if sid == 3:
+        return f'{5 + (lv - 1) * 15 // 9}% stun chance (3s)'
+    if sid == 10:
+        return f'Foe DEF -{6 * lv}% / ATK +{2 * lv}% (30s) \u00b7 30 SP'
+    if sid == 11:
+        return f'{_ENDURE_SEC[lv - 1]}s armor \u00b7 30 SP'
+    if sid == 4:
+        return f'{50 + 5 * lv}% proc \u00b7 +{10 + 2 * lv}% ATK (15s)'
+    # Archer
+    if sid == 12:
+        return f'+{2 + lv} arrows/reload'
+    if sid == 14:
+        return f'+{lv} DEX'
+    if sid == 15:
+        return f'+{lv} AGI'
+    if sid == 18:
+        dur = _fmt_sec(1600 + 800 * lv)
+        return f'AGI/DEX {102 + lv}% \u00b7 +{lv}% Dodge \u00b7 {dur} \u00b7 {44 + lv} SP'
+    if sid == 13:
+        return f'{100 + 15 * lv}% dmg \u00b7 {19 + (lv + 1) // 2} SP'
+    if sid == 16:
+        return f'{90 + 10 * lv}% dmg \u00b7 {28 + 4 * lv} SP'
+    if sid == 17:
+        return f'{75 + 5 * lv}% dmg \u00b7 {_ASHOW_SP[lv - 1]} SP'
+    # Magician
+    if sid == 20:
+        return f'+{3 * lv} SP/tick'
+    if sid == 21:
+        hits = (lv + 1) // 2
+        return f'{70 + 10 * lv}% dmg \u00b7 {hits} hit{"s" if hits != 1 else ""} \u00b7 15 SP'
+    if sid == 22:
+        bolts = (lv + 1) // 2
+        return f'{bolts} bolt{"s" if bolts != 1 else ""} \u00b7 30 SP'
+    if sid == 19:
+        lo, hi = _ECOAT_DR[lv - 1]
+        return f'{lo}-{hi}% phys DR (100s) \u00b7 30 SP'
+    if sid == 23:
+        return f'{4 + lv} hits \u00b7 {10 + 2 * lv}s \u00b7 {28 + 2 * lv} SP + 1 Gem'
+    if sid == 24:
+        return f'{20 + 4 * lv}% petrify (5s slow + 6s stone) \u00b7 15 SP'
+    if sid == 26:
+        return f'{lv} bolt{"s" if lv != 1 else ""} \u00b7 {9 + (lv + 1) // 2} SP'
+    if sid == 27:
+        return f'{95 + 5 * lv}% dmg \u00b7 {25 + lv} SP'
+    if sid == 28:
+        return f'{4 + lv} hits \u00b7 {8 + lv}s \u00b7 {_FWALL_SP[lv - 1]} SP'
+    if sid == 29:
+        return f'{lv} shard{"s" if lv != 1 else ""} \u00b7 {_CBOLT_SP[lv - 1]} SP'
+    if sid == 30:
+        return f'{100 + 10 * lv}% dmg \u00b7 {35 + 3 * lv}% freeze ({3 * lv}s) \u00b7 10 SP'
+    if sid == 31:
+        return f'{lv} bolt{"s" if lv != 1 else ""} \u00b7 {19 + lv} SP'
+    if sid == 32:
+        return f'{lv} strike{"s" if lv != 1 else ""} \u00b7 {25 + 5 * lv} SP'
+    # Merchant
+    if sid == 36:
+        return f'Cap {min(99, 10 * lv)} stock \u00b7 +{3 * lv} Vending items'
+    if sid == 39:
+        return f'{_PUSHCART_SPD[lv - 1]}% cart speed \u00b7 2 Zeny'
+    if sid == 33:
+        return f'{100 + 10 * lv}% dmg \u00b7 30 SP + Cart'
+    if sid == 41:
+        return f'+{lv} items & Lv{lv} item tier \u00b7 40 SP + 5 Zeny'
+    if sid == 42:
+        return f'{100 + 50 * lv}% dmg \u00b7 40 SP + 10 Zeny'
+    if sid == 35:
+        dur = _fmt_sec(1600 + 800 * lv)
+        return f'+{3 + (lv + 1) // 2} STR \u00b7 {100 + 2 * lv}% ATK \u00b7 {dur} \u00b7 30 SP'
+    # Thief
+    if sid == 48:
+        pct = 5.0 + 2.5 * lv
+        p_txt = f'{int(pct)}' if pct == int(pct) else f'{pct:.1f}'
+        return f'{p_txt}% auto-dodge'
+    if sid == 43:
+        return f'{105 + 2 * lv}% dmg \u00b7 {4 + lv}% blind (30s) \u00b7 9 SP'
+    if sid == 46:
+        return '30 fixed dmg \u00b7 5 SP (no Lv scaling)'
+    if sid == 44:
+        return '5 SP (Max Lv 1)'
+    if sid == 47:
+        return f'{8 + 2 * lv}s clone \u00b7 70 SP'
+    if sid == 49:
+        return f'{10 + 3 * lv}% base steal (+DEX) \u00b7 8 SP'
+    if sid == 50:
+        return f'{15 + 5 * lv}s hide \u00b7 10 SP'
+    if sid == 51:
+        sp = '15 SP (20 hide)' if job == 13 else '15 SP'
+        return f'{100 + 10 * lv}% dmg \u00b7 {10 + 4 * lv}% poison \u00b7 {sp}'
+    if sid == 52:
+        return 'Cures poison \u00b7 10 SP (Max Lv 1)'
+    # Acolyte
+    if sid == 54:
+        return f'-{2 * lv}% damage taken'
+    if sid == 55:
+        return f'+{2 * lv}% physical ATK'
+    if sid == 56:
+        return f'{40 + 80 * lv} base HP (+Lv/INT) \u00b7 {26 + 4 * lv} SP'
+    if sid == 58:
+        return f'+{2 + lv} AGI \u00b7 +{_INC_AGI_SPD[lv - 1]}% Spd \u00b7 {_INC_AGI_SEC[lv - 1]}s \u00b7 {29 + lv} SP/{8 + 2 * lv} HP'
+    if sid == 59:
+        return f'-{2 + lv} AGI \u00b7 -{_INC_AGI_SPD[lv - 1]}% Spd \u00b7 {_DEC_AGI_SEC[lv - 1]}s \u00b7 {9 + lv} SP'
+    if sid == 61:
+        dur = 150 if lv == 10 else 10 * lv
+        return f'{110 + 5 * lv}% VIT DEF \u00b7 {dur}s \u00b7 15 SP'
+    if sid == 62:
+        return f'+{lv} STR/INT/DEX \u00b7 {8 + 4 * lv}s \u00b7 {29 + lv} SP'
+    if sid == 53:
+        return f'{100 + 3 * lv}% dmg \u00b7 {9 - (lv + 1) // 2} SP'
+    if sid == 66:
+        return 'Instant warp \u00b7 10 SP (Max Lv 1)'
+    if sid == 63:
+        return '10s projectile barrier \u00b7 20 SP (Max Lv 1)'
+    return ''
+
+
+_SCALING_SUMMARY = {
+    # Swordman
+    5:  'Per Lv: +4% sword physical ATK (+4% to +40% at Lv 10).',
+    7:  'Per Lv: +5 HP & +0.1% MaxHP/tick; timed-guard heal 5% to 22%.',
+    2:  'Per Lv: +20% moving regen rate (70-250%) & +0.1% MaxHP every 8s.',
+    8:  'Per Lv: +16% dmg (120-264%); 30 SP (Chain Bash 10 SP).',
+    9:  'Per Lv: +15% dmg (115-250%); 40 SP.',
+    3:  'Per Lv: raises Bash/Chain/2nd Bash stun chance (5% to 20%, 3s stun).',
+    10: 'Per Lv: foe DEF -6% (-6 to -60%) & ATK +2% (+2 to +20%), 30s, 30 SP.',
+    11: 'Per Lv: duration 10/15/16/19/22/25/28/31/35/37s across Lv 1-10; 30 SP.',
+    4:  'Per Lv: +5% trigger chance (55-100%) & +2% ATK (+12 to +30%, 15s, 30s CD).',
+    # Archer
+    12: 'Per Lv: +1 arrow per reload (3 to 12; base 2 at Lv 0). Max 50 solo / 99 co-op.',
+    14: 'Per Lv: +1 permanent DEX (+1 to +10).',
+    15: 'Per Lv: +1 permanent AGI (+1 to +10).',
+    18: 'Per Lv: +1% AGI/DEX (103-112%), +1% Dodge, +6.7s (20-80s), +1 SP (45-54).',
+    13: 'Per Lv: +15% dmg (115-250%); SP 20-24 (+1 every 2 Lv).',
+    16: 'Per Lv: +10% dmg (100-190%); +4 SP (32-68 SP).',
+    17: 'Per Lv: +5% dmg (80-125%); +3 SP (30-58 SP).',
+    # Magician
+    20: 'Per Lv: +3 SP per natural recovery tick (+3 to +30 SP).',
+    21: 'Per Lv: +10% dmg (80-170%); +1 hit at Lv 3, 5, 7, 9 (1-5 hits); 15 SP.',
+    22: 'Per Lv: +1 spirit bolt at Lv 3, 5, 7, 9 (1-5 bolts); 30 SP.',
+    19: 'Per Lv: stronger phys DR (8-32% Lv1 up to 29-47% Lv10 by SP%); drains 1-3% SP/hit.',
+    23: 'Per Lv: +1 hit blocked (5-14), +2s (12-30s), +2 SP (30-48 SP) + 1 Blue Gem.',
+    24: 'Per Lv: +4% petrify chance (24-60%, 5s slow + 6s stone, non-boss); 15 SP.',
+    26: 'Per Lv: +1 fire bolt (1-10); SP 10-14 (+1 every 2 Lv).',
+    27: 'Per Lv: +5% dmg (100-145%); +1 SP (26-35 SP).',
+    28: 'Per Lv: +1 max hit (5-14) & +1s duration (9-18s); SP 40-45.',
+    29: 'Per Lv: +1 ice shard (1-10); SP 10-28 (10/11/12/13/15/17/19/22/25/28).',
+    30: 'Per Lv: +10% dmg (110-200%), +3% freeze (38-65%), +3s freeze (3-30s); 10 SP.',
+    31: 'Per Lv: +1 lightning bolt (1-10); +1 SP (20-29 SP).',
+    32: 'Per Lv: +1 lightning strike (1-10); +5 SP (30-75 SP).',
+    # Merchant
+    36: 'Per Lv: +10 max stock (cap 99) & +3 extra items dropped by Vending.',
+    39: 'Per Lv: cart walk speed 88% (Lv1-3), 92% (Lv4-6), 96% (Lv7-9), 100% (Lv10).',
+    33: 'Per Lv: +10% dmg (110-200%); 30 SP + consumes cart.',
+    41: 'Per Lv: +1 item dropped (+3 per Weight Limit Lv) & unlocks better healing items.',
+    42: 'Per Lv: +50% dmg (150-600%); 40 SP + 10 Zeny.',
+    35: 'Per Lv: +6.7s (20-80s), +2% ATK (102-120%), +1 STR every 2 Lv (+4 to +8); 30 SP.',
+    # Thief
+    48: 'Per Lv: +2.5% auto-dodge chance (7.5% at Lv 1 up to 30% at Lv 10).',
+    43: 'Per Lv: +2% dmg (107-125%) & +1% blind chance (5-15%, 30s); 9 SP.',
+    46: 'Per Lv: fixed 30 dmg & 5 SP at all levels (leveling adds no damage).',
+    44: 'Single-level skill: unlocks backward dash during Evade (5 SP).',
+    47: 'Per Lv: +2s afterimage clone duration (10-28s); 70 SP.',
+    49: 'Per Lv: +3% steal chance (13-40%, higher with DEX); damage stays constant; 8 SP.',
+    50: 'Per Lv: +5s hiding duration (20-65s, ticks faster at high speed); 10 SP.',
+    51: 'Per Lv: +10% dmg (110-200%) & +4% poison chance (14-50%, 30s); 15 SP.',
+    52: 'Single-level skill: cures Poison status (10 SP).',
+    # Acolyte
+    54: 'Per Lv: -2% incoming damage from all attacks (-2% to -20%).',
+    55: 'Per Lv: +2% physical attack power (+2% to +20%).',
+    56: 'Per Lv: +80 base HP healed (120-840, scales with Lv+INT); +4 SP (30-66 SP).',
+    58: 'Per Lv: +1 AGI (+3..+12), Spd +4..+45%, 27-60s; +1 SP (30-39) & +2 HP (10-28).',
+    59: 'Per Lv: -1 enemy AGI (-3..-12), Spd -4..-45%, 20-73s (120s Lv10); +1 SP (10-19).',
+    61: 'Per Lv: +5% party VIT DEF (115-160%); +10s (10-90s Lv1-9, 150s Lv10); 15 SP.',
+    62: 'Per Lv: +1 party STR/INT/DEX (+1..+10), +4s (12-48s), +1 SP (30-39 SP).',
+    53: 'Per Lv: +3% dmg (103-130%); SP cost drops from 8 to 4 (-1 every 2 Lv).',
+    66: 'Single-level skill: instant warp on ground or in midair (10 SP).',
+    63: 'Single-level skill: 10s barrier cloud that blocks projectiles (20 SP).',
+}
+
+_SECRET_SCALING_SUMMARY = {
+    14: {
+        5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
+        8:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        9:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        3:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
+        2:  'Per Lv: keeps regen active while moving & adds HP/SP regen + tick speed.',
+        10: 'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+        11: 'Per Lv: +6% skill power (76-130%) while active; stacks with Mastery.',
+        4:  'Per Lv: +6% skill power (76-130%); stacks with Cursed Mastery.',
+    },
+    15: {
+        5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
+        8:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        9:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        3:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
+        2:  'Per Lv: keeps regen active while moving/dashing & adds HP/SP regen.',
+        10: 'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        11: 'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+        4:  'Per Lv: +6% skill power (76-130%); stacks with Service Mastery.',
+    },
+}
+
+
+def skill_upgrade_lines(job, sid, lv):
+    """Return (current_next_line, per_level_summary) for the Skill Tree detail tooltip."""
+    mx = max_level(job, sid)
+    if mx <= 1:
+        top = f'Lv 1: {_skill_stat_at(job, sid, 1)}'
+    elif lv <= 0:
+        top = f'Lv 1: {_skill_stat_at(job, sid, 1)}   \u2192   Lv {mx}: {_skill_stat_at(job, sid, mx)}'
+    elif lv < mx:
+        top = f'Lv {lv}: {_skill_stat_at(job, sid, lv)}   \u2192   Lv {lv + 1}: {_skill_stat_at(job, sid, lv + 1)}'
+    else:
+        top = f'Lv {mx} (MAX): {_skill_stat_at(job, sid, mx)}'
+    if job in _SECRET_SCALING_SUMMARY and sid in _SECRET_SCALING_SUMMARY[job]:
+        per_lv = _SECRET_SCALING_SUMMARY[job][sid]
+    else:
+        per_lv = _SCALING_SUMMARY.get(sid, '')
+    return top, per_lv
 
 def notation_text(cmd):
     """Display text for a raw command such as 'air 236A' or 'A A'."""

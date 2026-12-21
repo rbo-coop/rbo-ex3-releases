@@ -15,8 +15,8 @@ SkillView = namedtuple('SkillView', 'job name levels base selected points bindin
 # levels / base: sid -> current level / level that cannot be refunded.
 # selected: focused sid; points: unspent skill points; bindings: hotkeys.Bindings.
 
-TREE = Rect(8, 46, 624, 262)
-DETAIL = Rect(8, 312, 624, 108)
+TREE = Rect(8, 46, 624, 248)
+DETAIL = Rect(8, 298, 624, 122)
 KEYBAR = Rect(8, 424, 624, 28)
 NODE_H = 30
 
@@ -244,7 +244,7 @@ def _detail(scene, view):
     sid = view.selected
     skill = data.skill(view.job, sid)
     st = state(view, sid)
-    x, y = DETAIL.x + 10, DETAIL.y + 8
+    x, y = DETAIL.x + 10, DETAIL.y + 7
     c.blit(icons.icon(sid, skill.kind != 'active', st == 'locked', job=view.job), x, y)
     c.text(x + 32, y + 4, skill.name, GOLD, scale=2, box=(x + 32, y + 2, 330, 20), group=group)
     plate = _plate_sprite(0, *skill.plate) if skill.plate is not None else _custom_plate(skill.name)
@@ -262,11 +262,20 @@ def _detail(scene, view):
     cmd = data.command_text(view.job, sid)
     c.text(x + w + 206, y + 1, font.fit(cmd, DETAIL.right - (x + w + 216)), INK,
            box=(x + w + 206, y, DETAIL.right - (x + w + 216), 10), group=group)
-    y += 15
-    note = data.skill_note(view.job, sid)
-    if (view.job,sid) in ((12,49),(13,51),(3,8)):note='Also usable in the air.'
-    used = c.paragraph((x, y, DETAIL.w - 20, 22), (skill.desc+' '+note).strip(), INK, max_lines=2, group=group)
-    y += max(1, used) * font.LINE + 2
+    y += 14
+    desc = skill.desc
+    if (view.job, sid) in ((12, 49), (13, 51), (3, 8)):
+        desc += ' Also usable in the air.'
+    c.text(x, y, font.fit(desc, DETAIL.w - 20), INK, box=(x, y, DETAIL.w - 20, 10), group=group)
+    y += font.LINE + 2
+    cur_line, per_lv = data.skill_upgrade_lines(view.job, sid, lv)
+    strip = Rect(x - 4, y - 2, DETAIL.w - 12, 26)
+    c.fill(*strip, PANEL_LO)
+    c.fill(strip.x, strip.y, 2, strip.h, GOLD_DARK)
+    c.text(x + 2, y, font.fit(cur_line, DETAIL.w - 24), GOLD, box=(x + 2, y, DETAIL.w - 24, 10), group=group)
+    y += font.LINE + 1
+    c.text(x + 2, y, font.fit(per_lv, DETAIL.w - 24), TEAL, box=(x + 2, y, DETAIL.w - 24, 10), group=group)
+    y += font.LINE + 5
     reqs = data.requirements(view.job, sid)
     if reqs:
         parts = []
@@ -279,7 +288,7 @@ def _detail(scene, view):
     else:
         text, met = 'No prerequisite skills', True
     c.text(x, y, font.fit(text, DETAIL.w - 20), OK if met else LOCK, box=(x, y, DETAIL.w - 20, 10), group=group)
-    y += font.LINE + 2
+    y += font.LINE + 1
     if st == 'locked':
         status = 'Locked: raise the required skills first.'
     elif lv >= mx:

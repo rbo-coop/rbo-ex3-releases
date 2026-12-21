@@ -99,6 +99,12 @@ for job in data.JOBS:
         if data.bindable(sid, job):
             check(bool(hotkeys.macro(job, sid)), f'job {job}: {s.name} has a hotkey macro')
             check(data.command_text(job, sid), f'{s.name}: command text')
+        mx = data.max_level(job, sid)
+        for lv in (0, 1, mx):
+            cur, per = data.skill_upgrade_lines(job, sid, lv)
+            check(bool(cur) and bool(per), f'job {job}: {s.name} Lv {lv} has upgrade tooltip')
+            check(ex3ui.font.measure(cur) <= skills.DETAIL.w - 24 and ex3ui.font.measure(per) <= skills.DETAIL.w - 24,
+                  f'job {job}: {s.name} Lv {lv} upgrade tooltip fits width')
     pos, order, rows = skills.layout(job)
     check(sorted(order) == data.class_skills(job), f'job {job}: every skill is a navigable node')
 for job in data.JOBS:
