@@ -497,7 +497,7 @@ static void ensure_audio(void) {
     g_aud_muted = (getenv("EX3_TEST_MUTE") != NULL);
     memset(g_voices, 0, sizeof(g_voices));
     memset(g_fades, 0, sizeof(g_fades));
-    for (int i = 0; i < FADE_SLOTS; i++) g_fades[i].current = 1.0f;
+    for (int i = 0; i < FADE_SLOTS; i++) g_fades[i].cur_cb = 0.0f;
     g_aud_stop = 0;
     g_aud_thread = CreateThread(NULL, 0, audio_thread_fn, NULL, 0, NULL);
     g_aud_init = 1;
