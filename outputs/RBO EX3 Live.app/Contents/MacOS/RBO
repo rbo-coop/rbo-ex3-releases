@@ -67,7 +67,7 @@ if [[ "${RBO_SKIP_UPDATE:-0}" != "1" ]]; then
   if [[ $upd == 42 ]]; then
     APP_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
     if [[ "$APP_DIR" == *.app ]]; then
-      RBO_SKIP_UPDATE=1 open -n "$APP_DIR" >/dev/null 2>&1 &
+      open -n --env RBO_SKIP_UPDATE=1 "$APP_DIR" >/dev/null 2>&1 || open -n "$APP_DIR" >/dev/null 2>&1 || true
       exit 0
     fi
     export RBO_SKIP_UPDATE=1
