@@ -713,7 +713,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_KILLFOCUS:
             g_keys = 0;
+            g_taps = 0;
             return 0;
+        case WM_SYSCOMMAND:
+            if ((wp & 0xfff0) == SC_KEYMENU) return 0;
+            break;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -1053,7 +1057,12 @@ EX3_EXPORT int pollKeys(void) {
         DispatchMessageW(&msg);
     }
     if (g_closed) return -1;
-    if (g_hwnd && GetForegroundWindow() != g_hwnd) { g_prev_pad0 = 0; return 0x40000; }
+    if (g_hwnd && GetForegroundWindow() != g_hwnd) {
+        g_keys = 0;
+        g_taps = 0;
+        g_prev_pad0 = 0;
+        return 0;
+    }
     if (g_chat_open) return 0;
     int pad = g_naming ? 0 : read_gamepad(0);
     int pad_taps = (pad & ~g_prev_pad0) & 0xff0;

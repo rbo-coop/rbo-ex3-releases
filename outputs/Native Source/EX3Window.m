@@ -539,9 +539,8 @@ int pollKeys(void) {
         }
     }
     if(done || (!window.visible && !window.miniaturized && !inFullScreenTransition))return -1;
-    // 0x40000 marks a window that is not key, so the battle host can hold the
-    // frame. 0x10000 stays set too: menus outside battle still treat it as pause.
-    if(!window.keyWindow){keys=0;guestKeys[0]=guestKeys[1]=0;prevPad0=0;return 0x10000|0x40000;}
+    // Keep the game running smoothly when unfocused (Alt/Cmd-Tab); clear keys so no background input leaks.
+    if(!window.keyWindow){keys=0;taps=0;guestKeys[0]=guestKeys[1]=0;prevPad0=0;return 0;}
     for(int p=0;p<2;p++) guestPulse[p]=guestTaps[p];
     int pad=naming?0:readGamepad(0);
     int padTaps=(pad&~prevPad0)&0xff0;
