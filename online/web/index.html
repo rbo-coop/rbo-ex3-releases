@@ -105,7 +105,7 @@ body:not(.connected) #touchPad,body.touch-off #touchPad{display:none!important}
 #touchActs .tb.sm{width:42px;height:34px;border-radius:10px;font-size:12px;background:#7852b499}
 </style>
 <header><strong id="seat">EX3 · Multiplayer</strong><span id="status" role="status">Loading controls…</span><span id="save"></span></header>
-<div id="hudLeft" hidden><span class="hudPill"><strong id="hudSeat">P2</strong><span id="hudStatus">Waiting</span></span><button id="checkStatus" hidden>Check Status</button></div>
+<div id="hudLeft" hidden><span class="hudPill"><strong id="hudSeat">P2</strong><span id="hudStatus">Waiting</span></span><button id="unmutePill" type="button" hidden style="background:#d99536;color:#1b120a;font-weight:700">🔇 Click for Sound</button><button id="checkStatus" hidden>Check Status</button></div>
 <div id="hudRight" hidden><span class="hudPill" style="padding:3px 6px"><canvas id="fps" width="260" height="40" aria-label="Displayed frames per second and ping"></canvas></span><button id="menuBtn" type="button" title="Game menu">⚙</button></div>
 <div id="gameMenu" hidden><button id="quality" type="button">Quality: HD</button><button id="latency" type="button">Buffer: Low lag</button><button id="keysBtn" type="button">Controls (Keys)</button><button id="touchToggle" type="button">Touch Pad: Auto</button><button id="edgeRunToggle" type="button">Drag to Run: On</button><button id="downloadSave" type="button" hidden>Download Save (.sv4)</button><button id="sound" type="button">Sound on</button><button id="fullscreen" type="button">Fullscreen</button><span id="actions"></span></div>
 <section id="setup"><h1>Choose your character</h1>
@@ -135,7 +135,8 @@ body:not(.connected) #touchPad,body.touch-off #touchPad{display:none!important}
 <button data-build="KeyV" id="buildMoves">Moves</button>
 <button data-build="KeyX" id="buildBack">Back</button><button data-build="KeyZ" id="buildNext">Next</button></div></dialog>
 <dialog id="keysDialog" aria-label="Controls"><h2>Controls (Keyboard)</h2><div id="keysList"></div><div id="keysActions"><button id="keysWasd" type="button">WASD Preset</button><button id="keysReset" type="button">Default</button><button id="keysDone" type="button">Done</button></div></dialog>
-<video autoplay muted playsinline></video>
+<video autoplay muted playsinline disableRemotePlayback></video>
+<audio id="remoteAudio" autoplay playsinline hidden></audio>
 <div id="partyBar" hidden><span id="partySeats"></span><span id="partyStage"></span><button id="readyBtn" type="button">Ready</button><button id="switchBtn" type="button">Switch</button></div>
 <div id="resultBanner" hidden><h3 id="resultTitle"></h3><p id="resultSub"></p><div class="row"><button id="resSpend" type="button" style="background:#ffd18c;color:#211d26;font-weight:700">Spend Points</button><button id="resReady" type="button">Ready</button><button id="resClose" type="button">Dismiss</button></div></div>
 <div id="loadingPill" hidden>Loading stage…</div>

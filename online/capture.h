@@ -54,7 +54,7 @@ unsigned freshFrame(void *sd,void *hd,unsigned previous,unsigned *scale){
     struct timespec timeout={0,80000000};
     pthread_cond_timedwait_relative_np(&frameArrived,&imageLock,&timeout);
  }
- unsigned current=(previous && generation-previous==2)?previous+1:generation;
+ unsigned current=generation;
  *scale=scalesLAN[current&1];
  copyLAN(current&1,sd,hd);
  pthread_mutex_unlock(&imageLock);
@@ -81,7 +81,7 @@ static void pushPCM(int16_t *src,unsigned n){
 }
 int readPCM(int16_t *out){
  unsigned r=atomic_load(&rd),available=atomic_load(&wr)-r;
- if(available>2205)r+=available-882;
+ if(available>1323)r+=available-441;
  if(available<441)return 0;
  for(unsigned i=0;i<441;i++)out[i]=audioLAN[(r+i)&4095];
  atomic_store(&rd,r+441);

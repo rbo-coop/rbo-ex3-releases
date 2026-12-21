@@ -1,5 +1,5 @@
 """Native in-game WebSocket stream guest client for RBO EX3."""
-import asyncio, base64, ctypes as c, io, json, os, re, secrets, ssl, sys, tempfile, threading, time
+import asyncio, base64, ctypes as c, io, json, os, re, secrets, socket, ssl, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -131,6 +131,7 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
     stop_ev = threading.Event()
     closed_ev = threading.Event()
     connected_ev = threading.Event()
+    frame_ev = threading.Event()
     loop_box = [None]
     ws_box = [None]
     build_menus = ('Lobby', 'Tavern', 'Stage map', 'Arena list')
@@ -314,6 +315,14 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
                     max_msg_size=4 * 1024 * 1024,
                     ssl=chosen_ssl,
                 ) as ws:
+                    try:
+                        tr = getattr(getattr(ws, '_response', None), 'connection', None)
+                        tr = getattr(tr, 'transport', None)
+                        sock = tr.get_extra_info('socket') if tr else None
+                        if sock is not None:
+                            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except Exception:
+                        pass
                     ws_box[0] = ws
                     connected_ev.set()
                     await ws.send_str('ready')
@@ -325,6 +334,10 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
                         if d is None:
                             d = av.CodecContext.create(cname, 'r')
                             d.thread_type = 'SLICE'
+                            try:
+                                d.flags |= av.codec.context.Flags.LOW_DELAY
+                            except Exception:
+                                pass
                             d.open()
                             decoders[cname] = d
                         return d
@@ -358,6 +371,7 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
                                             latest[0] = raw
                                             latest[1] = sc
                                             latest[2] += 1
+                                        frame_ev.set()
                                 except Exception:
                                     got_key[cname] = False
                         elif msg.type == aiohttp.WSMsgType.TEXT:
@@ -503,6 +517,7 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
         return bytes(buf)
 
     t_start = time.monotonic()
+    last_pad_send = 0.0
 
     try:
         while True:
@@ -601,12 +616,14 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
                     prev_held = held
                 if edges:
                     edges = [e for e in edges if newer(e[0], ack)][-8:]
-                seq = (seq + 1) & U32 or 1
-                stamp = int((t0 - t_start) * 1000) & U32
-                pkt = HEADER.pack(1, len(edges), held, ep, seq, stamp)
-                if edges:
-                    pkt += b''.join(EDGE.pack(e, b, d, 0) for e, b, d in edges)
-                send_bytes(pkt)
+                if diff or (t0 - last_pad_send >= 0.015):
+                    last_pad_send = t0
+                    seq = (seq + 1) & U32 or 1
+                    stamp = int((t0 - t_start) * 1000) & U32
+                    pkt = HEADER.pack(1, len(edges), held, ep, seq, stamp)
+                    if edges:
+                        pkt += b''.join(EDGE.pack(e, b, d, 0) for e, b, d in edges)
+                    send_bytes(pkt)
             else:
                 prev_held = held
 
@@ -631,7 +648,9 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
             if closed_ev.is_set():
                 return 'Disconnected from room.'
 
-            time.sleep(max(0.0, t0 + 1 / 60 - time.monotonic()))
+            if not frame_ev.is_set():
+                frame_ev.wait(0.004)
+            frame_ev.clear()
     finally:
         stop_ev.set()
         lp = loop_box[0]

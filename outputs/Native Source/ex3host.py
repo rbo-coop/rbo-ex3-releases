@@ -3348,7 +3348,7 @@ if __name__=='__main__':
   sess=LockstepSession(code,"host")
   sess.start()
   _copy_clipboard(code)
-  stage_idx=0;ls_delay=6;cur=0;prev=0x3ffff;status="Code copied! Share with friends.";cache=ex3ui.SceneCache(8)
+  stage_idx=0;ls_delay=2;cur=0;prev=0x3ffff;status="Code copied! Share with friends.";cache=ex3ui.SceneCache(8)
   window.caption(f"Lockstep Host (Beta)   |   Code: {code}".encode())
   try:
    while True:
@@ -3371,7 +3371,7 @@ if __name__=='__main__':
      elif cur==1:ls_delay=min(15,ls_delay+1)
     elif pr&2:
      if cur==0:stage_idx=(stage_idx-1)%9
-     elif cur==1:ls_delay=max(2,ls_delay-1)
+     elif cur==1:ls_delay=max(1,ls_delay-1)
     elif pr&32:return "Cancelled."
     elif pr&16:
      if cur==2:

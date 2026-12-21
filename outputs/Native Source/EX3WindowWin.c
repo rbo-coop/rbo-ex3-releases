@@ -1236,8 +1236,13 @@ EX3_EXPORT unsigned freshFrame(void *sd, void *hd, unsigned previous, unsigned *
 
 EX3_EXPORT int readPCM(int16_t *out) {
     if (!out) return 0;
+    LONG tail = g_pcm_tail;
     LONG head = g_pcm_head;
-    if (head >= g_pcm_tail) return 0;
+    if (head >= tail) return 0;
+    if (tail - head > 3) {
+        head = tail - 1;
+        InterlockedExchange(&g_pcm_head, head);
+    }
     memcpy(out, g_pcm_ring[head & (PCM_RING_BLOCKS - 1)], AUDIO_BLOCK * sizeof(int16_t));
     InterlockedIncrement(&g_pcm_head);
     return 1;

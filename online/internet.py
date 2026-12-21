@@ -1,5 +1,5 @@
 """One-use WebSocket tickets and game stream for the online room."""
-import asyncio, base64, json, secrets, time
+import asyncio, base64, json, secrets, socket, time
 from aiohttp import web, WSMsgType
 
 class Remote:
@@ -54,7 +54,7 @@ class Remote:
                 for seq,slot,name,text in seat.room.chat_since(chat_seen):
                     await ws.send_str(json.dumps({'chat':[slot,name,text]}))
                     chat_seen=seq
-                await asyncio.sleep(.016)
+                await asyncio.sleep(.004)
         async def receive():
             async for m in ws:
                 if seat.pc is not self:return
@@ -95,6 +95,10 @@ async def socket(room,request):
             ws=web.WebSocketResponse(protocols=[peer_ticket],heartbeat=10,max_msg_size=2048)
             peer.ticket=None
             await ws.prepare(request)
+            try:
+                sock=request.transport.get_extra_info('socket') if request.transport else None
+                if sock is not None:sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+            except Exception:pass
             if seat.pc is peer:await peer.stream(seat,ws)
             return ws
     raise web.HTTPForbidden()

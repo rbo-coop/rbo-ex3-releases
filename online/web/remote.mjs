@@ -15,14 +15,25 @@ export function remote(ticket, audio, muted, opened, lost, isSmooth=()=>false){
   let deadline=0,animation=0;
   function paint(now){
     animation=requestAnimationFrame(paint);
-    const targetBuf=isSmooth()?5:2;
+    if(!isSmooth()){
+      deadline=0;
+      if(!pending.length)return;
+      while(pending.length>1)pending.shift().close();
+      const frame=pending.shift();
+      if(canvas.width!==frame.displayWidth||canvas.height!==frame.displayHeight){
+        canvas.width=frame.displayWidth;
+        canvas.height=frame.displayHeight;
+      }
+      ctx.drawImage(frame,0,0);frame.close();
+      if(!frames++)canvas.dataset.decoded="yes";
+      return;
+    }
+    const targetBuf=4;
     if(!deadline){
       if(pending.length<targetBuf)return;
       deadline=now;
     }
     if(now<deadline-2)return;
-    // Keep the phase after a late refresh. Re-anchor only after a full
-    // missed interval so a fractional delay can't skip the next refresh.
     deadline=now-deadline>15 ? now+1000/60 : deadline+1000/60;
     if(!pending.length)return;
     const frame=pending.shift();
@@ -38,7 +49,11 @@ export function remote(ticket, audio, muted, opened, lost, isSmooth=()=>false){
     output(frame){
       if(closed){frame.close();return;}
       pending.push(frame);
-      const maxBuf=isSmooth()?9:4, targetBuf=isSmooth()?5:2;
+      if(!isSmooth()){
+        while(pending.length>1)pending.shift().close();
+        return;
+      }
+      const maxBuf=8, targetBuf=4;
       if(pending.length>maxBuf){
         while(pending.length>targetBuf)pending.shift().close();
       }
@@ -65,7 +80,7 @@ export function remote(ticket, audio, muted, opened, lost, isSmooth=()=>false){
     if(typeof data==='string')return channel.onmessage?.({data});
     const bytes=new Uint8Array(data);
     if(bytes[0]===2){
-      const lead=isSmooth()?.08:.04, maxLead=isSmooth()?.15:.10;
+      const lead=isSmooth()?.06:.02, maxLead=isSmooth()?.14:.06;
       if(muted()||audio.state!=='running'||next>audio.currentTime+maxLead)return;
       const buf=audio.createBuffer(1,441,22050),out=buf.getChannelData(0);
       const pcm=new Int16Array(data.slice(1));

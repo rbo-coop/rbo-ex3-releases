@@ -2,7 +2,7 @@ import {remote} from './remote.mjs';
 let audio;
 import {bindKeyboard} from './keyboard.mjs';
 const el=id=>document.getElementById(id);
-const video=document.querySelector('video'),join=el('join'),sound=el('sound'),rate=el('fps');
+const video=document.querySelector('video'),audioEl=el('remoteAudio'),unmutePill=el('unmutePill'),join=el('join'),sound=el('sound'),rate=el('fps');
 // Input acknowledgements update the pad, not the page layout.
 const label=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
 const show=text=>{label(el('status'),text);if(el('hudStatus'))label(el('hudStatus'),text);};
@@ -87,7 +87,25 @@ el('invite').hidden=token.length===24;
 if(!el('invite').hidden)el('secret').focus();
 show(token?'Ready to join':online?'Paste your invitation':'Join by code');
 let pc,control,input,binding,epoch,previous,session='',attempt=0,sequence=0,retryTimer,timeout,disconnect;
-let muted=false,profile,wantSd=read('quality')==='sd',smoothBuf=read('smooth')==='1',forceWs=false;
+let muted=false,userMuted=false,audioBlocked=false,profile,wantSd=read('quality')==='sd',smoothBuf=read('smooth')==='1',forceWs=false;
+function syncAudioUi(){
+  sound.textContent=(muted||audioBlocked)?'Sound on':'Mute';
+  if(unmutePill)unmutePill.hidden=!pc||userMuted||(!muted&&!audioBlocked);
+}
+function unlockAudio(){
+  if(userMuted)return;
+  if(audio&&audio.state!=='running'){
+    audio.resume().then(()=>{if(audio.state==='running'){audioBlocked=false;muted=false;syncAudioUi();}}).catch(()=>{});
+  }
+  if(audioEl&&audioEl.srcObject){
+    audioEl.muted=false;audioEl.volume=1;
+    audioEl.play().then(()=>{audioBlocked=false;muted=false;syncAudioUi();}).catch(()=>{audioBlocked=true;syncAudioUi();});
+  }
+}
+if(unmutePill)unmutePill.onclick=()=>{userMuted=false;muted=false;audioBlocked=false;unlockAudio();unmutePill.blur();};
+for(const ev of ['pointerdown','keydown','touchstart']){
+  window.addEventListener(ev,()=>{if(pc&&!userMuted&&(audioBlocked||(audio&&audio.state!=='running')||(audioEl&&audioEl.srcObject&&(audioEl.paused||audioEl.muted))))unlockAudio();},{passive:true});
+}
 const ACTIONS=[[4,'Up'],[8,'Down'],[2,'Left'],[1,'Right'],[16,'Light'],[32,'Strong'],[64,'Guard'],[128,'Action']];
 const DEFAULT_BIND={ArrowRight:1,ArrowLeft:2,ArrowUp:4,ArrowDown:8,KeyZ:16,KeyX:32,KeyC:64,KeyV:128};
 const WASD_BIND={KeyD:1,KeyA:2,KeyW:4,KeyS:8,KeyJ:16,KeyK:32,KeyL:64,KeyI:128};
@@ -297,7 +315,8 @@ function teardown(leave=false){
   stop();
   if(leave)send('leave');
   const old=pc;pc=control=input=null;old?.close();
-  video.srcObject=null;epoch=previous=null;lastFps='';lastRtt=null;transportMode='';displayRate('');
+  video.srcObject=null;if(audioEl){audioEl.pause();audioEl.srcObject=null;}audioBlocked=false;syncAudioUi();
+  epoch=previous=null;lastFps='';lastRtt=null;transportMode='';displayRate('');
 }
 function finish(message){
   ++sequence;forceWs=false;
@@ -415,14 +434,14 @@ async function connect(){
     save('slot',String(profile.slot));save('job',String(profile.job));save('name',profile.name);
     if(offer.ticket){
       if(!window.VideoDecoder)throw Error('Use current desktop Chrome with the HTTPS link');
-      audio??=new AudioContext();
-      audio.resume();
+      audio??=new AudioContext({latencyHint:'interactive'});
+      audio.resume().then(()=>{audioBlocked=(audio.state!=='running');syncAudioUi();}).catch(()=>{audioBlocked=true;syncAudioUi();});
       transportMode='Relay';
       const peer=pc=input=control=remote(offer.ticket,audio,()=>muted,()=>{
         if(id!==sequence)return;
         clearTimeout(timeout);attempt=0;layout(true);focus();
         if(wantSd)send('qual:sd');
-        sound.textContent=muted?'Sound on':'Mute';
+        syncAudioUi();
       },()=>recover(id),()=>smoothBuf);
       state(peer,peer);
       return;
@@ -432,18 +451,34 @@ async function connect(){
       iceServers:offer.ice||[],
       iceTransportPolicy:offer.iceTransportPolicy||'all',
     });
-    const stream=video.srcObject=new MediaStream();
-    video.muted=muted;sound.textContent=muted?'Sound on':'Mute';
+    const vStream=video.srcObject=new MediaStream();
+    video.muted=true;
+    syncAudioUi();
     peer.ontrack=e=>{
       if(peer!==pc)return;
+      if('playoutDelayHint' in e.receiver){
+        try{e.receiver.playoutDelayHint=0;}catch{}
+      }
       if('jitterBufferTarget' in e.receiver){
         try{e.receiver.jitterBufferTarget=0;}catch{}
       }
-      stream.addTrack(e.track);
-      if(e.track.kind==='video')video.play().catch(()=>{
-        if(pc!==peer)return;
-        video.muted=true;sound.textContent='Sound on';video.play().catch(()=>{});
-      });
+      if(e.track.kind==='video'){
+        vStream.addTrack(e.track);
+        video.muted=true;
+        video.play().catch(()=>{});
+      }else if(e.track.kind==='audio'){
+        if(audioEl){
+          audioEl.srcObject=new MediaStream([e.track]);
+          audioEl.muted=muted||userMuted;
+          audioEl.volume=1;
+          if(!muted&&!userMuted){
+            audioEl.play().then(()=>{audioBlocked=false;syncAudioUi();}).catch(()=>{
+              if(pc!==peer)return;
+              audioBlocked=true;syncAudioUi();
+            });
+          }
+        }
+      }
     };
     peer.onconnectionstatechange=()=>{
       if(pc!==peer)return;
@@ -519,17 +554,26 @@ join.onclick=async()=>{
   if(panel==='confirm')profile.build=draft;
   else if(panel!=='party')return;
   if(!/^[A-Za-z0-9]{1,7}$/.test(profile.name))return show('Use 1–7 letters or digits');
+  try{audio??=new AudioContext({latencyHint:'interactive'});audio.resume().catch(()=>{});}catch{}
+  if(audioEl){audioEl.muted=false;audioEl.volume=1;}
   el('secret').value='';join.disabled=true;show('Joining…');connect();
 };
 sound.onclick=async()=>{
+  const wantUnmute=muted||audioBlocked;
+  muted=!wantUnmute;
+  userMuted=muted;
   if(audio){
-    muted=!muted;
-    if(!muted)await audio.resume();
-    sound.textContent=muted?'Sound on':'Mute';return;
+    if(!muted){
+      try{await audio.resume();audioBlocked=(audio.state!=='running');}catch{audioBlocked=true;}
+    }else audioBlocked=false;
   }
-  muted=video.muted=!video.muted;
-  try{await video.play();}catch{muted=video.muted=true;}
-  sound.textContent=muted?'Sound on':'Mute';
+  if(audioEl&&audioEl.srcObject){
+    audioEl.muted=muted;audioEl.volume=1;
+    if(!muted){
+      try{await audioEl.play();audioBlocked=false;}catch{audioBlocked=true;muted=true;}
+    }else audioBlocked=false;
+  }
+  syncAudioUi();
 };
 for(const id of ['name','secret'])el(id).addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!pc){if(id==='name')navigate('KeyZ');else join.click();}

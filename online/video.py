@@ -36,15 +36,15 @@ class Video:
                 ('h264_nvenc',{'preset':'p1','tune':'ull','zerolatency':'1'}),
                 ('h264_qsv',{'preset':'veryfast'}),
                 ('h264_amf',{'usage':'ultralowlatency'}),
-                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','sliced-threads':'1','rc-lookahead':'0'}),
+                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'}),
             ]
         elif sys.platform=='darwin':
             cands=[
-                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','sliced-threads':'1','rc-lookahead':'0'}),
+                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'}),
                 ('h264_videotoolbox',{'realtime':'1','prio_speed':'1'}),
             ]
         else:
-            cands=[('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','sliced-threads':'1','rc-lookahead':'0'})]
+            cands=[('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'})]
         for name,opts in cands:
             try:
                 enc=av.CodecContext.create(name,'w')

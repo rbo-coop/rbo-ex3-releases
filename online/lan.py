@@ -21,7 +21,13 @@ class Audio(MediaStreamTrack):
         self.n=0
 
     async def recv(self):
-        if self.start is None:self.start=time.monotonic()
+        if self.start is None:
+            self.start=time.monotonic()
+            # Drain any stale audio buffered before the first guest subscribed.
+            drain=av.AudioFrame(format='s16',layout='mono',samples=441)
+            dp=c.c_void_p(drain.planes[0].buffer_ptr)
+            for _ in range(32):
+                if not self.lib.readPCM(dp):break
         elapsed=(time.monotonic()-self.start)*50
         if elapsed-self.n>2:self.n=int(elapsed)
         await asyncio.sleep(max(0,(self.n-elapsed)/50))
@@ -262,7 +268,7 @@ class Seat:
                     try:ch.send(json.dumps({'chat':[slot,name,text]}))
                     except Exception:break
                     chat_seen=seq
-            await asyncio.sleep(.01)
+            await asyncio.sleep(.004)
 
     async def close(self,pc):
         if self.pc is pc:

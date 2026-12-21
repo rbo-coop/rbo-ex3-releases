@@ -41,7 +41,7 @@ class GuestPad:
         self.epoch = epoch
         self.active = True
         self.seq = self.last = self.rate_time = None
-        self.credit = 16.
+        self.credit = 32.
         self.ack = self.held = self.output = 0
         self.queues = {bit: deque() for bit in BUTTONS}
 
@@ -54,11 +54,11 @@ class GuestPad:
     def receive(self, data, now):
         if not self.active:
             return False
-        if self.last is not None and now-self.last >= 100:
+        if self.last is not None and now-self.last >= 250:
             self.suspend()
             return False
         if self.rate_time is not None:
-            self.credit = min(16., self.credit + max(0, now-self.rate_time)*.12)
+            self.credit = min(32., self.credit + max(0, now-self.rate_time)*.25)
         self.rate_time = now
         if self.credit < 1:
             return False
@@ -84,7 +84,7 @@ class GuestPad:
         return True
 
     def sample(self, now):
-        if self.last is not None and now-self.last >= 100:
+        if self.last is not None and now-self.last >= 250:
             self.suspend()
         if not self.active:
             return 0
