@@ -256,41 +256,96 @@ def apply_posix(staging: Path, root: Path, new_version: str) -> None:
 
 
 def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: str, relaunch: str | None) -> None:
-    helper = Path(tempfile.gettempdir()) / f"rbo-ex3-apply-{os.getpid()}.bat"
-    ver_file = root / "VERSION"
-    log_file = root / "work" / "updater.log"
-    relaunch_block = ""
-    if relaunch:
-        relaunch_block = (
-            'set "RBO_SKIP_UPDATE=1"\r\n'
-            f'echo [updater] relaunching "{relaunch}" >>"{log_file}"\r\n'
-            f'start "" /D "{root}" "{relaunch}"\r\n'
-            'if errorlevel 1 (\r\n'
-            f'  powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath {_ps_quote(str(relaunch))} -WorkingDirectory {_ps_quote(str(root))}" >>"{log_file}" 2>&1\r\n'
-            ')\r\n'
-        )
+    helper = Path(tempfile.gettempdir()) / f"rbo-ex3-apply-{os.getpid()}.ps1"
+    my_pid = os.getpid()
+    parent_pid = os.getppid() if hasattr(os, "getppid") else 0
+    ver = new_version.strip()
+    relaunch_str = str(relaunch) if relaunch else ""
     script = (
-        "@echo off\r\n"
-        "setlocal\r\n"
-        f'if not exist "{root / "work"}" mkdir "{root / "work"}" >nul 2>&1\r\n'
-        f'echo [updater] applying {new_version.strip()} >"{log_file}"\r\n'
-        "for /L %%i in (1,1,15) do (\r\n"
-        '  tasklist /FI "IMAGENAME eq RBO EX3.exe" 2>nul | find /I "RBO EX3.exe" >nul\r\n'
-        "  if errorlevel 1 goto :ready\r\n"
-        "  timeout /t 1 /nobreak >nul\r\n"
-        ")\r\n"
-        ":ready\r\n"
-        f'robocopy "{staging}" "{root}" /E /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP >>"{log_file}" 2>&1\r\n'
-        "set RC=%errorlevel%\r\n"
-        f'echo [updater] robocopy rc=%RC% >>"{log_file}"\r\n'
-        f'if %RC% lss 8 echo {new_version.strip()}>"{ver_file}"\r\n'
-        f'rmdir /S /Q "{work_dir}" >nul 2>&1\r\n'
-        f"{relaunch_block}"
-        'del "%~f0" >nul 2>&1\r\n'
+        "$ErrorActionPreference = 'Continue'\r\n"
+        f"$workDir = {_ps_quote(str(work_dir))}\r\n"
+        f"$staging = {_ps_quote(str(staging))}\r\n"
+        f"$root = {_ps_quote(str(root))}\r\n"
+        f"$newVer = {_ps_quote(ver)}\r\n"
+        f"$relaunch = {_ps_quote(relaunch_str)}\r\n"
+        f"$waitPids = @({my_pid}, {parent_pid})\r\n"
+        "$workSub = Join-Path $root 'work'\r\n"
+        "New-Item -ItemType Directory -Force -Path $workSub | Out-Null\r\n"
+        "$logFile = Join-Path $workSub 'updater.log'\r\n"
+        "\"[updater] applying $newVer (waiting on PIDs $($waitPids -join ','))\" | Out-File -FilePath $logFile -Encoding utf8\r\n"
+        "for ($i = 0; $i -lt 40; $i++) {\r\n"
+        "  $alive = $false\r\n"
+        "  foreach ($p in $waitPids) {\r\n"
+        "    if ($p -gt 0 -and (Get-Process -Id $p -ErrorAction SilentlyContinue)) { $alive = $true }\r\n"
+        "  }\r\n"
+        "  if (Get-Process -Name 'RBO EX3' -ErrorAction SilentlyContinue) { $alive = $true }\r\n"
+        "  if (-not $alive) { break }\r\n"
+        "  Start-Sleep -Milliseconds 500\r\n"
+        "}\r\n"
+        "Start-Sleep -Milliseconds 400\r\n"
+        "$rc = (Start-Process -FilePath 'robocopy.exe' -ArgumentList @($staging, $root, '/E', '/IS', '/IT', '/R:15', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NC', '/NS', '/NP') -NoNewWindow -Wait -PassThru).ExitCode\r\n"
+        "\"[updater] robocopy rc=$rc\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "if ($rc -lt 8) {\r\n"
+        "  Set-Content -Path (Join-Path $root 'VERSION') -Value $newVer -Encoding ascii\r\n"
+        "}\r\n"
+        "Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue\r\n"
+        "if ($relaunch -and (Test-Path -LiteralPath $relaunch)) {\r\n"
+        "  $env:RBO_SKIP_UPDATE = '1'\r\n"
+        "  $launched = $false\r\n"
+        "  for ($try = 1; $try -le 3; $try++) {\r\n"
+        "    Start-Sleep -Milliseconds (500 * $try)\r\n"
+        "    try {\r\n"
+        "      \"[updater] relaunch attempt $try : $relaunch\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "      $proc = Start-Process -FilePath $relaunch -WorkingDirectory $root -PassThru -ErrorAction Stop\r\n"
+        "      if ($proc) {\r\n"
+        "        \"[updater] relaunched pid=$($proc.Id)\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "        $launched = $true\r\n"
+        "        break\r\n"
+        "      }\r\n"
+        "    } catch {\r\n"
+        "      \"[updater] relaunch attempt $try failed: $_\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "    }\r\n"
+        "  }\r\n"
+        "  if (-not $launched) {\r\n"
+        "    try { & explorer.exe $relaunch } catch {}\r\n"
+        "  }\r\n"
+        "}\r\n"
+        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
     )
-    helper.write_text(script, encoding="utf-8")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(["cmd", "/c", str(helper)], creationflags=flags, close_fds=True)
+    helper.write_text(script, encoding="utf-8-sig")
+    cmd = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-File",
+        str(helper),
+    ]
+    base_flags = (
+        getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    )
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    try:
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=base_flags | breakaway,
+            close_fds=True,
+        )
+    except OSError:
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=base_flags,
+            close_fds=True,
+        )
 
 
 def run(args: argparse.Namespace) -> int:

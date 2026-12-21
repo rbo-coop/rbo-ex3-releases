@@ -877,11 +877,20 @@ EX3_EXPORT void openWindow(void) {
 }
 
 EX3_EXPORT void caption(const char *text) {
-    if (!g_hwnd || !text) return;
-    wchar_t wbuf[256];
-    if (MultiByteToWideChar(CP_UTF8, 0, text, -1, wbuf, 256) > 0) {
-        SetWindowTextW(g_hwnd, wbuf);
+    if (!g_hwnd) return;
+    /* Keep the OS titlebar and Windows taskbar concise instead of showing long control hints. */
+    if (text && (strncmp(text, "Save failed", 11) == 0 ||
+                 strncmp(text, "Cannot read save", 16) == 0 ||
+                 strncmp(text, "Build not saved", 15) == 0)) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "RBO EX3 - %.100s", text);
+        wchar_t wbuf[128];
+        if (MultiByteToWideChar(CP_UTF8, 0, buf, -1, wbuf, 128) > 0) {
+            SetWindowTextW(g_hwnd, wbuf);
+            return;
+        }
     }
+    SetWindowTextW(g_hwnd, L"RBO EX3");
 }
 
 EX3_EXPORT void presentSized(const void *pixels, int scale) {

@@ -567,11 +567,13 @@ void presentSized(const void *pixels,int scale) {
 void present(const void *pixels){presentSized(pixels,1);}
 void caption(const char *text) {
  @autoreleasepool {
-    if(!text)text="";
-    NSString *title=[NSString stringWithUTF8String:text];
-    if(!title)title=[NSString stringWithCString:text encoding:NSISOLatin1StringEncoding];
-    if(!title)title=@"";
-    window.title=title;
+    if(text && (strncmp(text,"Save failed",11)==0 ||
+                strncmp(text,"Cannot read save",16)==0 ||
+                strncmp(text,"Build not saved",15)==0)){
+        NSString *msg=[NSString stringWithUTF8String:text];
+        if(msg){window.title=[NSString stringWithFormat:@"RBO EX3 - %@",msg];return;}
+    }
+    window.title=@"RBO EX3";
  }
 }
 static void clearBusFades(int channel){
