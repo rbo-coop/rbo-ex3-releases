@@ -2033,6 +2033,36 @@ if __name__=='__main__':
         print(f"secret-fix: gated {locked_n} unlearned FOB commands for slot {s+1} (job {j})")
      except Exception as err:
       print(f"secret-fix: slot {s+1} FOB patch skipped",err)
+   if j==14 and cid==68 and p:
+    # Fix Doppelganger player-only DAT bugs (Boss Doppelganger in slot 10+ has its own DAT copy and stays untouched):
+    # 1. Crouching hurtbox (mot 12 f0..f2, mot 13 f0..f1, mot 14 f0..f1) was standing-height (-145/-115) so high
+    #    attacks like the Prontera Knight charge (bottom -82) ran over crouched Doppelganger. Match Swordman (-70).
+    # 2. Stand/Crouch Guard (mot 44 & 45) only looped startup frames (spr 11 / 22) without raising the sword.
+    #    Use Doppelganger's real guard sprites (12->13 stand, 23->25 crouch, held with dur=-1).
+    try:
+     dat=read(p+0x80c)[0]
+     btbl=read(dat+12)[0] if dat else 0
+     if btbl:
+      crouch_box=struct.pack('<4h',-40,-70,38,0)
+      for mot,fmax in ((12,3),(13,2),(14,2)):
+       for fi in range(fmax):
+        fp=call(0x448500,p,mot,fi)
+        if fp and read(fp+0xfc)[0]:
+         for hi in range(3):
+          bi=signed32(read(fp+0x100+hi*4)[0])
+          if bi>=0:u.mem_write(btbl+bi*8,crouch_box)
+     fp44_0=call(0x448500,p,44,0);fp44_1=call(0x448500,p,44,1)
+     if fp44_0 and fp44_1 and struct.unpack('<h',u.mem_read(fp44_1,2))[0]==11:
+      u.mem_write(fp44_0,struct.pack('<h',12))
+      u.mem_write(fp44_1,struct.pack('<h',13))
+      u.mem_write(fp44_1+6,struct.pack('<h',-1))
+     fp45_0=call(0x448500,p,45,0);fp45_1=call(0x448500,p,45,1)
+     if fp45_0 and fp45_1 and struct.unpack('<h',u.mem_read(fp45_1,2))[0]==22:
+      u.mem_write(fp45_0,struct.pack('<h',23))
+      u.mem_write(fp45_1,struct.pack('<h',25))
+      u.mem_write(fp45_1+6,struct.pack('<h',-1))
+    except Exception as err:
+     print("secret-fix: Doppelganger DAT patch skipped",err)
    if j==15 and cid==117 and p:
     # Fix Kafra 623+B (Shadow Dry Branch, mot 93) crash: frame 20 ends with op 6 (delete actor!),
     # which frees the player actor slot and crashes/softlocks. Patch ONLY this player slot's DAT
@@ -2042,8 +2072,20 @@ if __name__=='__main__':
      if fp20 and tuple(u.mem_read(fp20+0xb,2))==(6,0):
       u.mem_write(fp20+0xb,bytes([0,0]))
       print(f"secret-fix: patched player slot {s+1} Kafra mot 93 f20 @ {hex(fp20)}")
+     dat=read(p+0x80c)[0]
+     btbl=read(dat+12)[0] if dat else 0
+     if btbl:
+      for mot,fmax in ((12,3),(13,1)):
+       for fi in range(fmax):
+        fp=call(0x448500,p,mot,fi)
+        if fp and read(fp+0xfc)[0]:
+         for hi in range(3):
+          bi=signed32(read(fp+0x100+hi*4)[0])
+          if bi>=0:
+           x1,y1,x2,y2=struct.unpack('<4h',u.mem_read(btbl+bi*8,8))
+           if y1<-70:u.mem_write(btbl+bi*8,struct.pack('<4h',x1,-70,x2,y2))
     except Exception as err:
-     print("secret-fix: Kafra mot 93 patch skipped",err)
+     print("secret-fix: Kafra DAT patch skipped",err)
 
  def _tick_secret_player_fixes(slot_bits):
   """Per-tick player-only fixes and skill-level scaling for Doppelganger & Kafra."""
@@ -2091,12 +2133,16 @@ if __name__=='__main__':
     else:
      _secret_regen_ticks[s]=0
    if j==14:
-    # 1. Doppelganger 66 Run fix: allow releasing forward (or cutscene/input lock) to stop cleanly.
-    if act==61 and 1<=frm<=6:
+    # 1. Doppelganger 66 Run fix: read EX3's masked engine pad (0x4694f0) so releasing forward OR
+    #    EX3 masking input at area/stage transitions stops running cleanly even while holding forward.
+    pad_p=read(p+0x810)[0]
+    eng_bits=call(0x4694f0,pad_p) if pad_p else bits
+    pad_locked=bool(pad_p and eng_bits==0 and bits!=0)
+    if act==61 and (1<=frm<=6 or locked or pad_locked):
      _secret_run_ticks[s]+=1
      facing_left=bool(u.mem_read(p+0x54c,1)[0])
      fwd_bit=2 if facing_left else 1
-     if locked or (_secret_run_ticks[s]>=4 and (bits&fwd_bit)==0):
+     if locked or pad_locked or (_secret_run_ticks[s]>=4 and (eng_bits&fwd_bit)==0):
       nxt=0 if locked else 58
       u.mem_write(p+0x60,bytes([nxt,0]));put(p+0x6c,0)
       if nxt==0:put(p+0xa0,0)
@@ -2108,7 +2154,15 @@ if __name__=='__main__':
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
    elif j==15:
-    # Kafra Air Guard fix: EX3 doesn't drain Kafra's guard gauge on mot 46 f02/f03; drain 4/tick like Swordman.
+    # 1. Kafra 66 Sprint fix: exit sprint loop cleanly when EX3 masks pad for area/stage transitions.
+    if act==55:
+     pad_p=read(p+0x810)[0]
+     eng_bits=call(0x4694f0,pad_p) if pad_p else bits
+     if locked or (pad_p and eng_bits==0 and bits!=0):
+      u.mem_write(p+0x70,b'\x00')
+      if locked:
+       u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0);put(p+0xa0,0)
+    # 2. Kafra Air Guard fix: EX3 doesn't drain Kafra's guard gauge on mot 46 f02/f03; drain 4/tick like Swordman.
     if act==46 and frm in (2,3) and st_p:
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
