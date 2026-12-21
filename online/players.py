@@ -19,7 +19,7 @@ class Choice:
         owner,job,name=fields.get('owner'),fields.get('job'),fields.get('name')
         if not isinstance(owner,str) or not re.fullmatch('[0-9a-f]{48}',owner):
             raise ValueError('Invalid browser profile')
-        if type(job)!=int or not 2<=job<=13:raise ValueError('Choose a class')
+        if type(job)!=int or not 2<=job<=15:raise ValueError('Choose a class')
         if not isinstance(name,str) or not re.fullmatch('[A-Za-z0-9]{1,7}',name):
             raise ValueError('Use 1–7 letters or numbers for your name')
         slot=fields.get('slot',1)
@@ -42,11 +42,12 @@ def starter(g,addr,choice):
     mem=g['u']
     mem.mem_write(addr,bytes(0x660))
     g['call'](0x456210,addr)
-    g['put'](addr,choice.job)
+    from online.select_ui import cost, data as _ui_data
+    eng_job=_ui_data.engine_job(choice.job)
+    g['put'](addr,eng_job)
     name=''.join(chr(ord(v)+0xfee0) for v in choice.name).encode('cp932')
     mem.mem_write(addr+4,name+b'\0')
-    stats,ids,_=choice.build or ((10,10,9,9,9,9),FIRST_SKILLS[(choice.job-2)//2],())
-    from online.select_ui import cost
+    stats,ids,_=choice.build or ((10,10,9,9,9,9),FIRST_SKILLS[(eng_job-2)//2],())
     g['put'](addr+0x20,*stats,100-cost(stats))
     for skill in set(ids):
         g['put'](addr+0x54+4*skill,ids.count(skill))
@@ -69,7 +70,8 @@ class Profiles:
         blob=path.read_bytes()
         if len(blob)!=0x66c:raise ValueError('guest save length')
         if path!=g['scratch']:g['scratch'].write_bytes(blob)
-        if g['call'](0x456a90,29,g['decoded'])!=1 or g['read'](g['decoded'])[0]!=choice.job:
+        from online.select_ui import data as _ui_data
+        if g['call'](0x456a90,29,g['decoded'])!=1 or g['read'](g['decoded'])[0]!=_ui_data.engine_job(choice.job):
             raise ValueError('guest save failed EX3 validation')
         return bytes(g['u'].mem_read(g['decoded'],0x660))
 
@@ -181,7 +183,8 @@ class Profiles:
         path=choice.path(self.root)
         temp=None
         try:
-            if g['read'](addr)[0]!=choice.job or g['call'](0x456b00,29,addr)!=1:
+            from online.select_ui import data as _ui_data
+            if g['read'](addr)[0]!=_ui_data.engine_job(choice.job) or g['call'](0x456b00,29,addr)!=1:
                 raise ValueError('unexpected EX3 guest record')
             if self.load(g,g['scratch'],choice)!=data:raise ValueError('record round trip')
             if not path.parent.exists():

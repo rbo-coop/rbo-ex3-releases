@@ -114,7 +114,7 @@ def check(ok, what):
 
 found = probe(SKILL_MARK, SKILL_PROBE, 'RULES')
 for job in data.JOBS:
-    got = found['trees'][str(job)]
+    got = found['trees'][str(data.engine_job(job))]
     base, rules = data.tree(job)
     check(sorted(got['base']) == sorted(base), f'{data.class_label(job)}: starting skills {sorted(base)}')
     check({int(k): v for k, v in got['max'].items()} == {s: m for s, (m, _) in rules.items()},

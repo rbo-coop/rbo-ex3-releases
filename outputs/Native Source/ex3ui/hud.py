@@ -723,6 +723,7 @@ def render_player_card(slot_idx: int, name: str, job_name: str, level: int, hp: 
         short_job = {
             'Swordman': 'SWD', 'Archer': 'ARC', 'Magician': 'MAG',
             'Merchant': 'MER', 'Acolyte': 'ACO', 'Thief': 'THF', 'Novice': 'NOV',
+            'Doppelganger': 'DOP', 'Kafra': 'KAF',
         }.get(base_job, base_job[:3].upper())
         avail_w = right_x - (nx + name_w + 10)
         for cand in (base_job, short_job):

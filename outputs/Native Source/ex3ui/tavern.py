@@ -24,7 +24,7 @@ def paint(actions, cursor, confirm=False, char_name='', job_id=2, level=1, is_ar
     c = scene.c
 
     # Compact top-left character nameplate (keeps center & right of the animated tavern clear)
-    cls_name = data.class_label(job_id) if 2 <= job_id <= 13 else 'Adventurer'
+    cls_name = data.class_label(job_id) if job_id in data.JOBS else 'Adventurer'
     hdr_w = 240
     window(scene, (14, 14, hdr_w, 52), 'tavern', 'header', opaque=False)
     c.text(26, 22, (char_name or cls_name)[:16], GOLD, scale=2, box=(24, 20, hdr_w - 22, 22), group='tavern')

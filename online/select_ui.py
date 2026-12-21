@@ -31,10 +31,16 @@ def validate(job,raw):
 def cost(values):
     return sum(data.stat_cost(i) for v in values for i in range(1,v))
 
-@lru_cache(maxsize=12)
+@lru_cache(maxsize=16)
 def portrait(job):
     path=Path('work/lan60/portraits')/f'{job}.bgra'
-    return path.read_bytes() if path.exists() else None
+    if path.exists():return path.read_bytes()
+    if data.is_secret(job):
+        for cand in (Path('work/game/DATA/DATA01.PAC'), Path.home()/'Downloads/RAGNAROK BATTLE OFFLINE/DATA/DATA01.PAC'):
+            if cand.is_file():
+                raw=party.load_dat_portrait(cand,job,(party.PORTRAIT.w,party.PORTRAIT.h))
+                if raw:return raw
+    return None
 
 _BG=b'\x16\x11\x21\xff'*(640*480)
 def png(scene):
@@ -61,13 +67,16 @@ def roster(choice,root):
     faces={j:portrait(j) for j in data.JOBS if portrait(j)}
     party._hero(scene,model,faces)
     c=scene.c
+    cols=7 if len(data.JOBS)>12 else 6
+    cw,step_x=(86,90) if cols==7 else (100,104)
+    ox=8 if cols==7 else 9
     for i,j in enumerate(data.JOBS):
-        x,y=9+i%6*104,173+i//6*100
+        x,y=ox+i%cols*step_x,173+i//cols*100
         on=j==choice.job
-        c.fill(x,y,100,94,theme.FOCUS_FILL if on else theme.PANEL_LO)
-        c.frame(x,y,100,94,theme.GOLD if on else theme.GOLD_DARK)
-        if j in faces:c.blit_bgra(party.thumbnail(faces[j]),65,64,x+17,y+5)
-        c.text(0,y+76,data.class_label(j),theme.GOLD if on else theme.INK,box=(x,y+75,100,12),align='center')
+        c.fill(x,y,cw,94,theme.FOCUS_FILL if on else theme.PANEL_LO)
+        c.frame(x,y,cw,94,theme.GOLD if on else theme.GOLD_DARK)
+        if j in faces:c.blit_bgra(party.thumbnail(faces[j]),65,64,x+(cw-65)//2,y+5)
+        c.text(0,y+76,data.class_label(j),theme.GOLD if on else theme.INK,box=(x,y+75,cw,12),align='center')
     for slot in data.SLOTS:
         x=9+(slot-1)*208
         row=info(choice.job,slot)

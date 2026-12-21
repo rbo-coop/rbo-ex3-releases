@@ -37,6 +37,8 @@ const classes=['Swordsman','Archer','Magician','Merchant','Acolyte','Thief'];
 for(let id=2;id<14;id++){
   el('job').add(new Option(classes[(id>>1)-1]+' · '+(id%2?'Female':'Male'),String(id)));
 }
+el('job').add(new Option('Doppelganger · Secret','14'));
+el('job').add(new Option('Kafra · Secret','15'));
 function read(key){try{return localStorage.getItem('ex3.'+key);}catch{return null;}}
 function save(key,value){try{localStorage.setItem('ex3.'+key,value);}catch{el('hint').textContent='Enable browser storage to resume on a later visit.';}}
 let owner=hashKey||read('profile');
@@ -158,6 +160,11 @@ const partyBar=el('partyBar'),partySeats=el('partySeats'),partyStage=el('partySt
 const resultBanner=el('resultBanner'),loadingPill=el('loadingPill');
 let mySeatNum=0,isLobbyReady=false,lastRoomState=null,shownResultKey='',switchingChar=false;
 const SHORT_CLASS=['','Swordsman','Archer','Magician','Merchant','Acolyte','Thief'];
+function shortClassName(job){
+  if(job===14)return 'Doppelganger';
+  if(job===15)return 'Kafra';
+  return SHORT_CLASS[job>>1]||'';
+}
 function renderRoom(room){
   lastRoomState=room;
   const inBattle=room.phase==='Playing';
@@ -175,7 +182,7 @@ function renderRoom(room){
     const txt=document.createElement('span');
     if(!p.name)txt.textContent='P'+p.slot+' Open';
     else{
-      const cls=SHORT_CLASS[p.job>>1]||'';
+      const cls=shortClassName(p.job);
       const st=p.status==='editing'?' · Editing':p.status==='ready'?' · Ready':p.status==='disconnected'?' · Off':'';
       txt.textContent='P'+p.slot+' '+p.name+(p.lv?' Lv.'+p.lv:'')+(cls?' '+cls:'')+st;
     }
@@ -510,7 +517,7 @@ function renderDraftBar(){
     const sp=document.createElement('span');
     const st=document.createElement('strong');
     st.textContent=s.name||'Guest';
-    sp.append(st,` · ${classes[(s.job>>1)-1]} · Slot ${s.slot}`);
+    sp.append(st,` · ${shortClassName(s.job)} · Slot ${s.slot}`);
     const pt=document.createElement('span');
     pt.className='pts';pt.textContent='Ready';
     draftBar.append(sp,pt);
@@ -601,7 +608,8 @@ function navigate(key){
       if(!/^[A-Za-z0-9]{1,7}$/.test(selection().name))return show('Use 1–7 letters or digits');
       panel='status';
     }else{
-      if(key==='ArrowRight'||key==='ArrowLeft')el('job').selectedIndex=(el('job').selectedIndex+(key==='ArrowRight'?1:11))%12;
+      const nJobs=el('job').options.length||14;
+      if(key==='ArrowRight'||key==='ArrowLeft')el('job').selectedIndex=(el('job').selectedIndex+(key==='ArrowRight'?1:nJobs-1))%nJobs;
       if(key==='ArrowDown'||key==='ArrowUp')slot.selectedIndex=(slot.selectedIndex+(key==='ArrowDown'?1:2))%3;
       return changeField();
     }
@@ -760,7 +768,11 @@ window.addEventListener('keydown',e=>{
 card.onclick=e=>{
   if(panel!=='party')return;
   const r=card.getBoundingClientRect(),x=(e.clientX-r.left)*640/r.width,y=(e.clientY-r.top)*480/r.height;
-  if(y>=173&&y<373&&x>=9&&x<633)el('job').selectedIndex=Math.floor((x-9)/104)+6*Math.floor((y-173)/100);
+  if(y>=173&&y<373&&x>=8&&x<638){
+    const cols=el('job').options.length>12?7:6, step=cols===7?90:104, ox=cols===7?8:9;
+    const idx=Math.floor((x-ox)/step)+cols*Math.floor((y-173)/100);
+    if(idx>=0&&idx<el('job').options.length)el('job').selectedIndex=idx;
+  }
   else if(y>=378&&y<442&&x>=9&&x<633)slot.selectedIndex=Math.floor((x-9)/208);
   else return;
   changeField();

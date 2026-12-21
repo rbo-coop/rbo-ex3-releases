@@ -4,9 +4,9 @@ from . import data, hotkeys, skills, status, guide, creation
 
 
 class Draft:
-    def __init__(self, raw, name, costs, mapping):
+    def __init__(self, raw, name, costs, mapping, job_override=None):
         self.raw = raw
-        self.job = struct.unpack_from('<I', raw)[0]
+        self.job = job_override if job_override is not None else struct.unpack_from('<I', raw)[0]
         self.name = name
         self.costs = costs
         self.values = list(struct.unpack_from('<6I', raw, 0x20))

@@ -1814,6 +1814,103 @@ if __name__=='__main__':
    pill_w=(gx-bx)+3.0
    bg_col=(int(alpha*0.62)<<24)|0x00101620
    emit_hud_quad(bx-1.0,by-1.0,pill_w,gh+2.0,0,bg_col)
+ _active_ui_jobs=[2,None,None]
+ _secret_run_ticks=[0,0,0]
+ _secret_guard_ticks=[0,0,0]
+ _secret_air_guard_rel=[0,0,0]
+ _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
+ _DOPPEL_ST8_PATCH=struct.pack('<8i',127,15,-1,-1,-1,-1,-1,-1)
+
+ def _apply_secret_chara_slots(ui_jobs):
+  """Map secret playable jobs (14=Doppelganger->68, 15=Kafra->117) into player slots 0..2 only."""
+  for s in range(3):
+   j=ui_jobs[s] if s<len(ui_jobs) else None
+   _active_ui_jobs[s]=j
+   if j in ex3ui.data.SECRET_JOBS:
+    put(0xbd3fb0+4*s,ex3ui.data.chara_id(j))
+
+ def _patch_secret_player_slots():
+  """Apply player-only runtime bug fixes to player slots 0..2 without touching enemy/boss slots 10..49."""
+  _secret_run_ticks[:]=[0,0,0]
+  _secret_guard_ticks[:]=[0,0,0]
+  _secret_air_guard_rel[:]=[0,0,0]
+  ps=read(0xadff5c,3)
+  for s in range(3):
+   j=_active_ui_jobs[s]
+   if j not in ex3ui.data.SECRET_JOBS:continue
+   cdata=0x22ebda0+s*0x734c
+   cid=read(cdata+4)[0]
+   p=ps[s]
+   if j==14 and cid==68:
+    # Fix Doppelganger Stage 8 glitch: neutralize L0[2000] SetEnemyParam(1) (40000 HP, gd=0, boss armor)
+    # ONLY in this player slot's own FOB buffer. Boss Doppelganger (slot 10+) is untouched.
+    fob_h=read(cdata+0x6e94)[0]
+    if 0<=fob_h<64:
+     prog_ptr=read(0x00aadde4+fob_h*0x120)[0]
+     if prog_ptr:
+      try:
+       blob=bytes(u.mem_read(prog_ptr,0x10000))
+       off=blob.find(_DOPPEL_ST8_PAT)
+       if off!=-1:
+        u.mem_write(prog_ptr+off,_DOPPEL_ST8_PATCH)
+        print(f"secret-fix: patched player slot {s+1} Doppelganger Stage 8 FOB @ +{hex(off)}")
+      except Exception as err:
+       print("secret-fix: Doppelganger FOB patch skipped",err)
+   elif j==15 and cid==117 and p:
+    # Fix Kafra 623+B (Shadow Dry Branch, mot 93) crash: frame 20 ends with op 6 (delete actor!),
+    # which frees the player actor slot and crashes/softlocks. Patch ONLY this player slot's DAT
+    # frame 20 end=(6,0) -> (0,0) (return cleanly to idle). Boss Kafra (slot 10+) is untouched.
+    try:
+     fp20=call(0x448500,p,93,20)
+     if fp20 and tuple(u.mem_read(fp20+0xb,2))==(6,0):
+      u.mem_write(fp20+0xb,bytes([0,0]))
+      print(f"secret-fix: patched player slot {s+1} Kafra mot 93 f20 @ {hex(fp20)}")
+    except Exception as err:
+     print("secret-fix: Kafra mot 93 patch skipped",err)
+
+ def _tick_secret_player_fixes(slot_bits):
+  """Per-tick player-only fixes for Doppelganger (66 Run stop & Air Guard) and Kafra (Air Guard)."""
+  if not any(j in ex3ui.data.SECRET_JOBS for j in _active_ui_jobs):return
+  ps=read(0xadff5c,3)
+  locked=bool(read(0x2563c18)[0] or read(0xadeafc)[0] or read(0xadff7c)[0])
+  for s in range(3):
+   j=_active_ui_jobs[s]
+   if j not in ex3ui.data.SECRET_JOBS:continue
+   p=ps[s]
+   if not p:
+    _secret_run_ticks[s]=0;_secret_guard_ticks[s]=0;_secret_air_guard_rel[s]=0
+    continue
+   bits=slot_bits[s] if s<len(slot_bits) else 0
+   act=u.mem_read(p+0x60,1)[0]
+   frm=u.mem_read(p+0x61,1)[0]
+   if j==14:
+    # 1. Doppelganger 66 Run fix: allow releasing forward (or cutscene/input lock) to stop cleanly.
+    if act==61 and 1<=frm<=6:
+     _secret_run_ticks[s]+=1
+     facing_left=bool(u.mem_read(p+0x54c,1)[0])
+     fwd_bit=2 if facing_left else 1
+     if locked or (_secret_run_ticks[s]>=4 and (bits&fwd_bit)==0):
+      nxt=0 if locked else 58
+      u.mem_write(p+0x60,bytes([nxt,0]));put(p+0x6c,0)
+      if nxt==0:put(p+0xa0,0)
+      _secret_run_ticks[s]=0
+    else:
+     _secret_run_ticks[s]=0
+    # 2. Doppelganger Air Guard fix: keep draining guard gauge even after releasing C midair
+    # (prevents the wiki's infinite free air-guard exploit while letting EX3 handle landing cleanly).
+    if act==46 and frm==1 and (bits&64)==0:
+     st_p=read(p+0x814)[0]
+     if st_p:
+      gd=signed32(read(st_p+0x28)[0])
+      if gd>0:put(st_p+0x28,max(0,gd-4))
+   elif j==15:
+    # Kafra Air Guard fix: EX3 doesn't drain Kafra's guard gauge on mot 46 f02/f03; drain 4/tick like Swordman.
+    if act==46 and frm in (2,3):
+     st_p=read(p+0x814)[0]
+     if st_p:
+      gd=signed32(read(st_p+0x28)[0])
+      if gd>0:put(st_p+0x28,max(0,gd-4))
+
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
   if read(0xadeafc)[0] or read(0xadff7c)[0]:return
@@ -1838,11 +1935,12 @@ if __name__=='__main__':
      try:
       ridx=call(0x456790,i)
       rec=call(0x4562e0,ridx if ridx<30 else i)
-      cls=read(rec)[0]
+      cls=job if job in ex3ui.data.JOBS else read(rec)[0]
       raw=bytes(u.mem_read(rec+4,16)).split(b'\0',1)[0]
       import unicodedata as _ud
       nm=_ud.normalize('NFKC',raw.decode('cp932','replace')).strip() or f'Player{i+1}'
-      if 2<=cls<=13:jb=ex3ui.data.class_label(cls)
+      if i<len(_active_ui_jobs) and _active_ui_jobs[i] in ex3ui.data.SECRET_JOBS:jb=ex3ui.data.class_label(_active_ui_jobs[i])
+      elif 2<=cls<=13:jb=ex3ui.data.class_label(cls)
       elif cls in (0,1):jb='Novice M' if cls==0 else 'Novice F'
       else:jb=''
      except Exception:
@@ -2503,6 +2601,7 @@ if __name__=='__main__':
 
  def _load_or_build_record(job_id,slot_num,char_name):
   cdir=work/'characters'
+  eng_job=ex3ui.data.engine_job(job_id)
   sfx='' if slot_num==1 else f'-s{slot_num}'
   cand=cdir/f'class-{job_id}{sfx}.sv4'
   if not cand.is_file() and slot_num==1:cand=cdir/f'class-{job_id}.sv4'
@@ -2512,17 +2611,17 @@ if __name__=='__main__':
     blob=cand.read_bytes()
     if len(blob)==0x66c:
      tmp.write_bytes(blob)
-     if call(0x456a90,29,gate+0xd000)==1 and read(gate+0xd000)[0]==job_id:
+     if call(0x456a90,29,gate+0xd000)==1 and read(gate+0xd000)[0]==eng_job:
       return bytes(u.mem_read(gate+0xd000,0x660))
    except Exception:pass
    finally:tmp.unlink(missing_ok=True)
   u.mem_write(gate+0xd000,bytes(0x660))
   call(0x456210,gate+0xd000)
-  put(gate+0xd000,job_id)
+  put(gate+0xd000,eng_job)
   clean=re.sub(r'[^A-Za-z0-9]','',str(char_name or ''))[:7] or 'PLAYER'
   u.mem_write(gate+0xd000+4,''.join(chr(ord(v)+0xfee0) for v in clean).encode('cp932')+b'\0')
   put(gate+0xd000+0x20,10,10,9,9,9,9,0)
-  for sk in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(job_id-2)//2]:
+  for sk in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(eng_job-2)//2]:
    put(gate+0xd000+0x54+4*sk,1)
   put(gate+0xd000+0x504,0)
   return bytes(u.mem_read(gate+0xd000,0x660))
@@ -2533,6 +2632,7 @@ if __name__=='__main__':
    (2,"Swordman M"),(3,"Swordman F"),(4,"Archer M"),(5,"Archer F"),
    (6,"Magician M"),(7,"Magician F"),(8,"Merchant M"),(9,"Merchant F"),
    (10,"Acolyte M"),(11,"Acolyte F"),(12,"Thief M"),(13,"Thief F"),
+   (14,"Doppelganger"),(15,"Kafra"),
   ]
   def _find_local_save(jid,snum):
    cdir=Path("work")/"characters"
@@ -2607,7 +2707,7 @@ if __name__=='__main__':
    window.present((c.c_char*len(raw)).from_buffer(raw))
    time.sleep(max(0,t0+1/60-time.monotonic()))
 
- def _run_lockstep_battle(sess,stage_idx,mode_id,records,slots,delay,my_name=""):
+ def _run_lockstep_battle(sess,stage_idx,mode_id,records,slots,delay,my_name="",ui_jobs=None):
   global audio_pending,ticks
   import base64 as _b64
   window.stopCue(-2);window.stopCue(-1)
@@ -2629,8 +2729,12 @@ if __name__=='__main__':
   put(0xbc91a4,0);call(0x437380,1);put(0xbc91a0,0)
   put(0xb07948,int(stage_idx))
   if call(0x43bd00)!=1:raise RuntimeError(f"could not open stage {stage_idx}")
+  _ls_ui=list(ui_jobs[:3]) if ui_jobs else [read(call(0x4562e0,i))[0] for i in range(len(records[:3]))]
+  _apply_secret_chara_slots(_ls_ui)
   if call(0x46c1c0)!=1 or call(0x43be20,0)!=1:raise RuntimeError("could not init battle")
+  _patch_secret_player_slots()
   call(0x43bea0)
+  _patch_secret_player_slots()
   _hud_card_meta.clear()
   init_party_lives()
   for _ in range(2):
@@ -2693,16 +2797,20 @@ if __name__=='__main__':
     except RuntimeError as e:
      if aborted[0]:save_temp.cleanup();raise SystemExit(0)
      return str(e)
+    _ls_bits=[0,0,0]
     for si,psl in enumerate(slots):
      b=f_in.get(psl,0)
      if life_state["active"] and life_state["eliminated"][si]:b=0
+     _ls_bits[si]=b
      put(gate+0x8050+4*si,b);put(gate+0x8014+16*si,b)
     for si in range(len(slots),3):
      put(gate+0x8050+4*si,0);put(gate+0x8014+16*si,0)
     res=call(0x43c170)&255
+    _tick_secret_player_fixes(_ls_bits)
     suppress_eliminated()
     if res==1:
      res=call(0x43c170)&255
+     _tick_secret_player_fixes(_ls_bits)
      suppress_eliminated()
     if audio_pending:
      audio_pending=False
@@ -2802,7 +2910,7 @@ if __name__=='__main__':
         recs.append(_b64.b64encode(_load_or_build_record(2,1,f"P{sl+1}")).decode("ascii"))
       sess.send_start(stage_idx,0,jobs,recs,slots,delay=ls_delay,seed=0x52424f33)
       try:
-       return _run_lockstep_battle(sess,stage_idx,0,recs,slots,ls_delay,h_name)
+       return _run_lockstep_battle(sess,stage_idx,0,recs,slots,ls_delay,h_name,ui_jobs=jobs)
       except Exception as e:
        import traceback;traceback.print_exc()
        return str(e)
@@ -2855,7 +2963,7 @@ if __name__=='__main__':
     if sess.start_ev.is_set() and sess.start_msg:
      sm=sess.start_msg
      try:
-      return _run_lockstep_battle(sess,sm["stage"],sm.get("mode",0),sm["records"],sm["slots"],sm.get("delay",4),g_name)
+      return _run_lockstep_battle(sess,sm["stage"],sm.get("mode",0),sm["records"],sm["slots"],sm.get("delay",4),g_name,ui_jobs=sm.get("jobs"))
      except Exception as e:
       import traceback;traceback.print_exc()
       return str(e)
@@ -3563,7 +3671,7 @@ if __name__=='__main__':
   blob=path.read_bytes()
   if len(blob)!=0x66c:raise ValueError('unexpected save length')
   (save_root/'chr_data30.sv4').write_bytes(blob)
-  if call(0x456a90,29,gate+0xd000)!=1 or read(gate+0xd000)[0]!=job_id:raise ValueError('not a save for this class')
+  if call(0x456a90,29,gate+0xd000)!=1 or read(gate+0xd000)[0]!=ex3ui.data.engine_job(job_id):raise ValueError('not a save for this class')
   raw=bytes(u.mem_read(gate+0xd000+4,16)).split(b'\x00',1)[0]
   name=''.join(ch for ch in unicodedata.normalize('NFKC',raw.decode('cp932','ignore')) if ch.isalnum())[:7]
   return name,read(gate+0xd000+0x18)[0],read(gate+0xd000+0x20,6)
@@ -3601,6 +3709,15 @@ if __name__=='__main__':
  def ensure_sheet_portrait(job_id):
   if job_id in _sheet_big_cache:return True
   try:
+   if job_id in ex3ui.data.SECRET_JOBS:
+    pac=_game_dir/"DATA"/"DATA01.PAC"
+    s=ex3ui.party.load_dat_portrait(pac,job_id,(130,128))
+    b=ex3ui.party.load_dat_portrait(pac,job_id,(260,256))
+    if s and b:
+     _sheet_small_cache[job_id]=s
+     _sheet_big_cache[job_id]=b
+     return True
+    return False
    if _sheet_img_cache[0] is None:_sheet_img_cache[0]=read_archive('C_CREATE02.IMG')
    img=_sheet_img_cache[0]
    if not img:return False
@@ -3614,6 +3731,7 @@ if __name__=='__main__':
   return False
  if interactive:
   menu_music("chara_select")
+ _selected_leader_job=[None]
  if interactive and (not os.getenv('EX3_TEST_MUTE') or os.getenv('EX3_ROSTER_TEST')):
   def pick_roster():
    global use_slots,leader_slot
@@ -3629,8 +3747,8 @@ if __name__=='__main__':
      if j is not None and j not in portraits_final and ensure_sheet_portrait(j):
       portraits[j]=hd_small[j]
       portraits_final.add(j)
-   _j0=read(0x25109c8)[0]
-   if not 2<=_j0<=13:put(0x25109c8,2);_j0=2
+   _j0=_selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
+   if _j0 not in ex3ui.data.JOBS:put(0x25109c8,2);_j0=2
    model=ex3ui.party.PartySetup(slots,_j0)
    sync_sheet_portraits()
    found=[(s,info.name,info.level) for s in ex3ui.data.SLOTS if (info:=slots.info(model.rows[0]['job'],s)).exists]
@@ -3641,14 +3759,15 @@ if __name__=='__main__':
    deadline=[time.monotonic()]
    def steer(want):
     # Step the class card faster while fading in so portraits settle cleanly to full opacity.
+    want_eng=ex3ui.data.engine_job(want)
     shown=read(0x25109c8)[0]
     if shown!=card[0]:card[:2]=[shown,0]
-    if shown!=want and card[2]<=0:
-     step(1 if (want-shown)%12<=6 else 2)
+    if shown!=want_eng and card[2]<=0:
+     step(1 if (want_eng-shown)%12<=6 else 2)
      card[1]+=1
      card[2]=4
     else:
-     ticks_n=4 if (shown==want and shown not in portraits_final) else 2
+     ticks_n=4 if (shown==want_eng and shown not in portraits_final) else 2
      for _ in range(ticks_n):
       step(0)
       card[1]+=1
@@ -3717,7 +3836,9 @@ if __name__=='__main__':
      print('hotseat',index+1,job_id,hotseat[-1][1],'slot',slot)
     if not cancelled:break
    leader_job=model.rows[0]['job']
-   while not (steer(leader_job)==leader_job and card[1]>2):
+   _selected_leader_job[0]=leader_job
+   want_eng=ex3ui.data.engine_job(leader_job)
+   while not (steer(leader_job)==want_eng and card[1]>2):
     if window.pollKeys()<0:raise SystemExit
     draw('party',lambda:ex3ui.party.paint(model,portraits))
    use_slots=True
@@ -3815,7 +3936,7 @@ if __name__=='__main__':
    window.present(render(True))
  manual=interactive and (not os.getenv("EX3_TEST_MUTE") or os.getenv("EX3_MANUAL_TEST"))
  def has_profile():
-  job_now=read(0x25109c8)[0]
+  job_now=_selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
   if use_slots:return slots.exists(job_now,leader_slot)
   return slots.legacy_path(job_now).is_file()
  created_hotkeys=None
@@ -3842,7 +3963,7 @@ if __name__=='__main__':
   skill_focus=[None]
   previous=0
   held=[0,0]
-  def class_now():return read(0x25109c8)[0]
+  def class_now():return _selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
   def typed_name():
    return unicodedata.normalize("NFKC",name_bytes().split(b'\0',1)[0].decode("cp932","replace"))
   def skill_levels():
@@ -4080,7 +4201,8 @@ if __name__=='__main__':
    if _%8==0:keep_awake()
   else:raise AssertionError('menu did not reach the choice list')
  progress=work/'stage-clears'
- job=read(0x25109c8)[0]
+ job=_selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
+ eng_job=ex3ui.data.engine_job(job)
  persist=interactive and not os.getenv("EX3_TEST_MUTE")
  profile=work/'characters'
  if interactive and os.getenv("EX3_TEST_MUTE") and os.getenv("EX3_SAVE_TEST"):
@@ -4107,7 +4229,7 @@ if __name__=='__main__':
  def describe(data):
   return (hashlib.sha256(data).hexdigest()[:16],struct.unpack_from('<8I',data,24),struct.unpack_from('<2I',data,0x508))
  def decode_slot():
-  return call(0x456a90,29,decoded)==1 and read(decoded)[0]==job
+  return call(0x456a90,29,decoded)==1 and read(decoded)[0]==eng_job
  def atomic_write(path,data):
   with tempfile.NamedTemporaryFile(dir=profile,delete=False) as f:
    f.write(data);f.flush();os.fsync(f.fileno())
@@ -4117,7 +4239,7 @@ if __name__=='__main__':
   for party_slot,job_id,path in guest_save:
    try:
     addr=call(0x4562e0,party_slot)
-    if read(addr)[0]!=job_id:raise ValueError('class changed')
+    if read(addr)[0]!=ex3ui.data.engine_job(job_id):raise ValueError('class changed')
     data=bytes(u.mem_read(addr,0x660))
     if guest_saved.get(party_slot)==data:continue
     u.mem_write(decoded,data)
@@ -4134,7 +4256,7 @@ if __name__=='__main__':
   data=snapshot()
   try:
    if data!=last_saved:
-    if read(record)[0]!=job or call(0x456b00,29,record)!=1 or not decode_slot() or u.mem_read(decoded,0x660)!=data:
+    if read(record)[0]!=eng_job or call(0x456b00,29,record)!=1 or not decode_slot() or u.mem_read(decoded,0x660)!=data:
      raise OSError("EX3 save verification failed")
     atomic_write(character,scratch.read_bytes())
     last_saved=data
@@ -4191,7 +4313,7 @@ if __name__=='__main__':
   cur=read(0x4a6444)[0]
   confirm=(read(0x4a63e8)[0]==6)
   rec=call(0x4562e0,0)
-  cls=read(rec)[0]
+  cls=job if job in ex3ui.data.JOBS else read(rec)[0]
   lv=max(1,read(rec+0x18)[0])
   raw_n=bytes(u.mem_read(rec+4,16)).split(b'\0',1)[0]
   cname=unicodedata.normalize('NFKC',raw_n.decode('cp932','replace')).strip()
@@ -4218,7 +4340,7 @@ if __name__=='__main__':
   name=unicodedata.normalize('NFKC',raw[4:20].split(b'\0',1)[0].decode('cp932','replace'))
   slot=leader_slot if use_slots else 1
   mapping=profile_slots.load_hotkeys(job,slot)
-  draft=Draft(raw,name,read(0x2512614,100),mapping)
+  draft=Draft(raw,name,read(0x2512614,100),mapping,job_override=job)
   print('Check Status',job,draft.values,draft.points,draft.sp,draft.levels,flush=True)
   background=bytes(render(True,menu=False))
   previous=key
@@ -4369,7 +4491,7 @@ if __name__=='__main__':
   window.caption((f"Choose stage | Z confirms | {hint} | "+" | ".join(labels)).encode())
  def cycle_guest(index):
   choices=[None,job]
-  if persist:choices.extend(j for j in range(2,14) if j!=job and ((profile/f"class-{j}-s1.sv4").is_file() or (profile/f"class-{j}.sv4").is_file()))
+  if persist:choices.extend(j for j in ex3ui.data.JOBS if j!=job and ((profile/f"class-{j}-s1.sv4").is_file() or (profile/f"class-{j}.sv4").is_file()))
   old=guest_jobs[index]
   guest_jobs[index]=choices[(choices.index(old)+1)%len(choices)] if old in choices else None
   if guest_jobs[0] is None and guest_jobs[1] is not None:
@@ -4390,18 +4512,19 @@ if __name__=='__main__':
      blob=src.read_bytes()
      if len(blob)!=0x66c:raise ValueError('invalid length')
      scratch.write_bytes(blob)
-     if call(0x456a90,29,decoded)!=1 or read(decoded)[0]!=job_id:raise ValueError('invalid record')
+     if call(0x456a90,29,decoded)!=1 or read(decoded)[0]!=ex3ui.data.engine_job(job_id):raise ValueError('invalid record')
      loaded=bytes(u.mem_read(decoded,0x660))
     except (OSError,ValueError) as err:
      print('guest slot unreadable',slot,err)
      name=name if name and name!='SAVED' else 'Player'
    if loaded is None:
+    g_eng=ex3ui.data.engine_job(job_id)
     u.mem_write(decoded,bytes(0x660))
     call(0x456210,decoded)
-    put(decoded,job_id)
+    put(decoded,g_eng)
     u.mem_write(decoded+4,''.join(chr(ord(v)+0xfee0) for v in name).encode('cp932')+b'\0')
     put(decoded+0x20,10,10,9,9,9,9,0)
-    for skill in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(job_id-2)//2]:
+    for skill in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(g_eng-2)//2]:
      put(decoded+0x54+4*skill,1)
     put(decoded+0x504,0)
     loaded=bytes(u.mem_read(decoded,0x660))
@@ -4419,7 +4542,7 @@ if __name__=='__main__':
       blob=blob_path.read_bytes()
       if len(blob)!=0x66c:raise ValueError("invalid length")
       scratch.write_bytes(blob)
-      if call(0x456a90,29,decoded)!=1 or read(decoded)[0]!=j:raise ValueError("invalid record")
+      if call(0x456a90,29,decoded)!=1 or read(decoded)[0]!=ex3ui.data.engine_job(j):raise ValueError("invalid record")
       data=bytes(u.mem_read(decoded,0x660))
     except (OSError,ValueError) as err:
      print("guest unavailable",slot,err)
@@ -4781,9 +4904,12 @@ if __name__=='__main__':
    put(0xbc91a4,0);put(0xbc91a0,0)
    opened=start_party()
    assert call(0x43bd00)==1 and read(0xbc7dfc)[0]==cursor
+   _apply_secret_chara_slots([job]+list(guest_jobs))
    print('PASS: EX3 battle scene opened on stage',cursor)
    assert call(0x46c1c0)==1 and call(0x43be20,0)==1
+   _patch_secret_player_slots()
    call(0x43bea0)
+   _patch_secret_player_slots()
    checkpoint(None if call(0x433fb0) else cursor)
    assert read(0xbc7dfc)[0]==cursor
    init_party_lives()
@@ -4832,13 +4958,16 @@ if __name__=='__main__':
     players=read(0xadff5c,3)
     key=buffered_pad(0,key,players[0])
    elif any(guard_ticks):guard_ticks[:]=[0,0,0]
+   _slot_bits=[key,0,0]
    put(gate+0x8050,key);put(gate+0x8014,key)
    for slot in range(1,len(party)+1):
     bits=pads[slot-1]
     if life_state["active"] and life_state["eliminated"][slot]:bits=0
     if players:bits=buffered_pad(slot,bits,players[slot])
+    _slot_bits[slot]=bits
     put(gate+0x8050+4*slot,bits);put(gate+0x8014+16*slot,bits)
    out=call(0x43c170)&255
+   _tick_secret_player_fixes(_slot_bits)
    if _pending_boss_warning[0]:
     _pending_boss_warning[0]=False
     if read(0x256b798)[0]==0:call(0x46de10)
@@ -4884,7 +5013,7 @@ if __name__=='__main__':
     guide_block=0
     def battle_guide(slot,scroll=0,show_all=False):
      addr=party[slot-1][0] if slot else record
-     cls=read(addr)[0]
+     cls=_active_ui_jobs[slot] if (slot<len(_active_ui_jobs) and _active_ui_jobs[slot] in ex3ui.data.JOBS) else read(addr)[0]
      raw=bytes(u.mem_read(addr+4,16)).split(b'\0',1)[0]
      name=unicodedata.normalize('NFKC',raw.decode('cp932','replace'))
      levels={sid:read(addr+0x54+4*sid)[0] for sid in ex3ui.data.class_skills(cls)}

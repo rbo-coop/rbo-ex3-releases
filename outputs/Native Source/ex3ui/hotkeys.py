@@ -62,7 +62,12 @@ def macro(job, sid, facing_left=False):
     if cmd[0] in '*~':
         seq += [(BUTTONS['D'], PRESS), (0, CHANT if cmd[0] == '*' else 6)]
         cmd = cmd[1:]
-    motion, button = cmd[:-1], BUTTONS[cmd[-1]]
+    hold = PRESS
+    if '+' in cmd and all(ch in BUTTONS for ch in cmd.split('+')):
+        motion, button = '', sum(BUTTONS[ch] for ch in cmd.split('+'))
+        hold = 12
+    else:
+        motion, button = cmd[:-1], BUTTONS[cmd[-1]]
     last = None
     for ch in motion:
         bits = dirs[ch]
@@ -70,7 +75,7 @@ def macro(job, sid, facing_left=False):
             seq.append((0, GAP))
         seq.append((bits, STEP))
         last = bits
-    seq.append(((last or 0) | button, PRESS))
+    seq.append(((last or 0) | button, hold))
     seq.append((0, GAP))
     return seq
 

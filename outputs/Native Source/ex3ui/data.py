@@ -13,7 +13,11 @@ from collections import namedtuple
 CLASS_NAMES = ('Swordman', 'Archer', 'Magician', 'Merchant', 'Acolyte', 'Thief')
 STATS = ('STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK')
 THRESHOLDS = (0, 5, 10, 11, 20, 30, 40, 60)
-JOBS = tuple(range(2, 14))
+STANDARD_JOBS = tuple(range(2, 14))
+SECRET_JOBS = (14, 15)
+SECRET_CHARA_ID = {14: 68, 15: 117}   # EX3 Chara_File.fob IDs: Doppelganger=68, Kafra=117
+SECRET_ENGINE_JOB = {14: 2, 15: 3}    # EX3 save/stat host job: Swordman M=2, Swordman F=3
+JOBS = STANDARD_JOBS + SECRET_JOBS
 SLOTS = (1, 2, 3)
 
 CLASS_BLURB = (
@@ -24,17 +28,43 @@ CLASS_BLURB = (
     'Support and healing. Buffs make the whole party stronger.',
     'Fast combos and dodges. Hit and vanish before they hit back.',
 )
+SECRET_BLURB = {
+    14: 'Secret boss fighter. Super Armor, sword waves, Provoke clowns & Mad Clowns.',
+    15: 'Secret boss fighter. Super Armor, Cart attacks, Kafra CORP & Dry Branch.',
+}
+
+
+def is_secret(job):
+    return job in SECRET_JOBS
+
+
+def engine_job(job):
+    return SECRET_ENGINE_JOB.get(job, job)
+
+
+def chara_id(job):
+    return SECRET_CHARA_ID.get(job, job)
 
 
 def class_index(job):
+    if job in SECRET_ENGINE_JOB:
+        return (SECRET_ENGINE_JOB[job] - 2) // 2
     return (job - 2) // 2
 
 
 def is_male(job):
+    if job == 14:
+        return True
+    if job == 15:
+        return False
     return job % 2 == 0
 
 
 def class_name(job):
+    if job == 14:
+        return 'Doppelganger'
+    if job == 15:
+        return 'Kafra'
     if job in (0, 1):
         return 'Novice'
     idx = class_index(job)
@@ -42,8 +72,17 @@ def class_name(job):
 
 
 def class_label(job):
-    """'Swordman M' / 'Swordman F'."""
+    """'Swordman M' / 'Swordman F', or 'Doppelganger' / 'Kafra' for secret bosses."""
+    if job in SECRET_JOBS:
+        return class_name(job)
     return class_name(job) + (' M' if is_male(job) else ' F')
+
+
+def class_blurb(job):
+    if job in SECRET_BLURB:
+        return SECRET_BLURB[job]
+    idx = class_index(job)
+    return CLASS_BLURB[idx] if 0 <= idx < len(CLASS_BLURB) else CLASS_BLURB[0]
 
 
 def stat_cost(value):
@@ -325,6 +364,10 @@ def base_rates(job):
 
 
 def resource_text(job):
+    if job == 14:
+        return 'Passive Super Armor. All boss moves are unlocked from Lv 1; release forward to stop 66 Run.'
+    if job == 15:
+        return 'Passive Super Armor. All boss moves are unlocked from Lv 1; special skills consume SP.'
     if job in (0, 1):
         return 'Novice relies on high stats to unlock special moves. Hold Down to recover HP/SP.'
     idx = class_index(job)
@@ -332,6 +375,10 @@ def resource_text(job):
 
 
 def tip_text(job):
+    if job == 14:
+        return 'Chain Bash into Second Bash, parry with Z+X Auto Counter, and summon clowns with 22B or 426A.'
+    if job == 15:
+        return 'Call 5 clones with Z+X Kafra CORP. and cast 623A Dry Branch or 623B Shadow Dry Branch.'
     if job == 0:
         return 'Build STR, AGI, and DEX to unlock Dash, Barbarian Swing, and Rocket Jumps.'
     if job == 1:
@@ -455,6 +502,26 @@ MOVES = {
         move('hill','Down Hill Kick','air 22A','Kick diagonally downward.',AGI=30),
         move('knife','Diving Knife','air 22B','Dive blade first.',STR=20),
         move('fog','Divide Fog','66A','Rush forward with a knife slash.',AGI=10,DEX=10)),
+    14: (
+        move('d_run','Run / Sword Waves','66','Sprint forward (release to stop). X / 6X / 2X fire dark sword waves.'),
+        move('d_magnum','Magnum Break','236A','Dark whirlwind burst that launches nearby foes.'),
+        move('d_bash','Bash','236B','Heavy cursed sword slash. Follow up with 26+Z for Second Bash.'),
+        move('d_endure','Endure','22A','Reinforces Super Armor and shrugs off enemy flinching.'),
+        move('d_provoke','Provoke','22B','Summons five clown spirits that rush enemies ahead.'),
+        move('d_counter','Auto Counter','A+B','Hold Z+X briefly to enter counter stance and parry attacks.'),
+        move('d_tackle','Rushing Attack','623B','High-speed charging tackle through enemy lines.'),
+        move('d_clowns','Mad Clowns','426A','Unleashes a barrage of mad clowns across the screen.'),
+        move('d_thrust','Ground Thrust','air 22B','Dives downward from midair with a piercing sword slam.')),
+    15: (
+        move('k_dash','Dash / Throw Cart','66','High-speed dash. Press 3+X to hurl a Kafra cart forward.'),
+        move('k_cleaver','Cleaver Break','236A','Massive spinning cleaver blast in front of Kafra.'),
+        move('k_bomb','Energy Bomb','236B','Fires a devastating energy orb straight ahead.'),
+        move('k_slow','Cart Slow','22A','Drops a heavy shockwave that slows nearby enemies.'),
+        move('k_blades','The Reign of Blades','22B','Rains a storm of blades across the battlefield.'),
+        move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.'),
+        move('k_branch','Dry Branch','623A','Throws a Dead Branch that erupts with chaotic power.'),
+        move('k_shadow','Shadow Dry Branch','623B','Phases into shadow and unleashes a high-damage Dead Branch.'),
+        move('k_hammer','Hammer Fall','air 6B','Smashes downward from midair with a heavy hammer swing.')),
 }
 UNLOCKS = {job: tuple(sorted(_CHAIN + tuple(m for m in moves if m.stats),
                             key=lambda m: max(t for _, t in m.stats))) for job,moves in MOVES.items()}
@@ -483,6 +550,8 @@ def notation_text(cmd):
     for p in parts:
         if p == 'air':
             out.append('air')
+        elif '+' in p and all(ch in _KEYS for ch in p.split('+')):
+            out.append('+'.join(_KEYS[ch] for ch in p.split('+')))
         elif all(ch in _KEYS for ch in p):
             out.append(' '.join(_KEYS[ch] for ch in p))
         elif p and p[-1] in _KEYS:

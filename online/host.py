@@ -385,7 +385,7 @@ if test:
 else:
     edit('   if j is None:label="off"', """   choice=lan.seats[i].choice
    if choice:
-    title=("Swordsman","Archer","Magician","Merchant","Acolyte","Thief")[choice.job//2-1]
+    title=ex3ui.data.class_name(choice.job)
     label=f"{choice.name} {title}"
    elif j is None:label="off" """)
     edit('     previous_map_key=key', """     roster=tuple(s.choice for s in lan.seats)

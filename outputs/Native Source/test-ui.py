@@ -323,4 +323,4 @@ for name, samples in sorted(timings.items()):
 if failures:
     print(f'{len(failures)} FAILED')
     sys.exit(1)
-print('PASS: ex3ui unit tests (layout for 12 jobs, data integrity, saves, hotkeys, macros, legibility, timing)')
+print(f'PASS: ex3ui unit tests (layout for {len(data.JOBS)} jobs, data integrity, saves, hotkeys, macros, legibility, timing)')

@@ -110,7 +110,162 @@ def load_sheet_portraits(img_bytes, size=(PORTRAIT.w, PORTRAIT.h), jobs=range(14
         return {}
     px = memoryview(img_bytes)[20:20 + w * h * 4]
     dw, dh = size
-    return {j: _extract_sheet_portrait(px, w, j, dw, dh) for j in jobs}
+    return {j: _extract_sheet_portrait(px, w, j, dw, dh) for j in jobs if 0 <= j < 14}
+
+
+# Secret boss character portrait metadata (extracted at runtime from DATA01.PAC).
+_SECRET_PORTRAIT_SPEC = {
+    14: ('DOPPELGANGER.DAT', 0, 0.58, -2, -4, -80, 50),
+    15: ('KAFRA.DAT', 2, 0.66, 12, -8, -120, 120),
+}
+
+
+def load_dat_portrait(pac_path, job, size=(PORTRAIT.w, PORTRAIT.h)):
+    """Extract a crisp BGRA bust portrait for a secret boss character directly from DATA01.PAC."""
+    spec = _SECRET_PORTRAIT_SPEC.get(job)
+    if not spec or not pac_path:
+        return None
+    dat_name, sp_idx, bust_ratio, nudge_x, nudge_y, min_dx, max_dx = spec
+    try:
+        with open(pac_path, 'rb') as f:
+            n = struct.unpack('<II', f.read(8))[1] ^ 0xe3df59ac
+            if n <= 0 or n >= 100000:
+                return None
+            offset = 8 + 68 * n
+            target_off = None
+            for i in range(n):
+                row = f.read(68)
+                if len(row) < 68:
+                    return None
+                name = bytes(x ^ ((61 + 3 * i * k) & 255) for k, x in enumerate(row[:59])).split(b'\0')[0]
+                sz = struct.unpack_from('<I', row, 64)[0] ^ 0xe3df59ac
+                if name.upper() == dat_name.encode('ascii'):
+                    target_off = offset
+                    break
+                offset += sz
+            if target_off is None:
+                return None
+            f.seek(target_off)
+            hdr = struct.unpack('<16I', f.read(64))
+            sec2_off = target_off + hdr[10]
+            f.seek(sec2_off)
+            sec2_hdr = f.read(0x8cbc)
+            tex_off = struct.unpack_from('<I', sec2_hdr, 0x8cb8)[0]
+            piece_off = struct.unpack_from('<I', sec2_hdr, 0x18 + 4 * sp_idx)[0]
+            f.seek(sec2_off + piece_off)
+            pbuf = f.read(40 * 0x5c)
+            pieces = []
+            for k in range(40):
+                rec = struct.unpack_from('<23i', pbuf, k * 0x5c)
+                if rec[2] <= 0 or rec[3] <= 0:
+                    continue
+                if rec[0] < min_dx or rec[0] > max_dx:
+                    continue
+                pieces.append((rec[15], k, rec[0], rec[1], rec[2], rec[3], rec[10], rec[11], rec[12], rec[13], rec[14]))
+            if not pieces:
+                return None
+            f.seek(sec2_off + tex_off)
+            tb_hdr = f.read(0xf00)
+            sheets = {}
+            for ti in sorted({p[6] for p in pieces if 0 <= p[6] < 50}):
+                toff = struct.unpack_from('<I', tb_hdr, 0x1c + 4 * ti)[0]
+                tdim = struct.unpack_from('<I', tb_hdr, 0xd64 + 4 * ti)[0]
+                if toff and tdim:
+                    f.seek(sec2_off + tex_off + toff)
+                    sheets[ti] = (tdim, f.read(tdim * tdim * 4))
+    except OSError:
+        return None
+    cw, ch = 320, 320
+    canvas = bytearray(cw * ch * 4)
+    cx, cy = 160, 260
+    for z, k, dx, dy, w, h, ti, u, v, sw, sh in sorted(pieces, key=lambda x: (-x[0], -x[1])):
+        if ti not in sheets or sw <= 0 or sh <= 0 or w <= 0 or h <= 0:
+            continue
+        tdim, sdata = sheets[ti]
+        scale = max(1, tdim // 256)
+        su, sv, ssw, ssh = u * scale, v * scale, sw * scale, sh * scale
+        for py in range(h):
+            oy = cy + dy + py
+            if not (0 <= oy < ch):
+                continue
+            sy = min(tdim - 1, sv + (py * ssh) // h)
+            for px_i in range(w):
+                ox = cx + dx + px_i
+                if not (0 <= ox < cw):
+                    continue
+                sx = min(tdim - 1, su + (px_i * ssw) // w)
+                so = (sy * tdim + sx) * 4
+                a = sdata[so + 3]
+                if a < 8:
+                    continue
+                do = (oy * cw + ox) * 4
+                if a >= 250 or canvas[do + 3] == 0:
+                    canvas[do:do + 4] = sdata[so:so + 4]
+                else:
+                    ia = 255 - a
+                    canvas[do] = (sdata[so] * a + canvas[do] * ia) // 255
+                    canvas[do + 1] = (sdata[so + 1] * a + canvas[do + 1] * ia) // 255
+                    canvas[do + 2] = (sdata[so + 2] * a + canvas[do + 2] * ia) // 255
+                    canvas[do + 3] = min(255, a + (canvas[do + 3] * ia) // 255)
+    ys = [y for y in range(ch) for x in range(cw) if canvas[(y * cw + x) * 4 + 3] > 32]
+    xs = [x for y in range(ch) for x in range(cw) if canvas[(y * cw + x) * 4 + 3] > 32]
+    if not ys or not xs:
+        return None
+    y0, y1 = min(ys), max(ys)
+    x0, x1 = min(xs), max(xs)
+    dw, dh = size
+    head_xs = [x for y in range(y0, y0 + max(10, (y1 - y0) // 2), 2)
+               for x in range(x0, x1 + 1, 2) if canvas[(y * cw + x) * 4 + 3] > 64]
+    mx = (head_xs[len(head_xs) // 2] if head_xs else (x0 + x1) // 2) + nudge_x
+    bh = max(64, int((y1 - y0) * bust_ratio))
+    bw = int(bh * dw / dh)
+    sx0 = max(0, min(cw - bw, mx - bw // 2))
+    sy0 = max(0, min(ch - bh, y0 + nudge_y))
+    out = bytearray(dw * dh * 4)
+    inv255 = 1.0 / 255.0
+    xs_lut = []
+    for dx_i in range(dw):
+        sx = sx0 + (dx_i + 0.5) * bw / dw - 0.5
+        ix0 = max(0, min(cw - 1, int(sx)))
+        ix1 = min(cw - 1, ix0 + 1)
+        fx = max(0.0, min(1.0, sx - ix0))
+        xs_lut.append((ix0 * 4, ix1 * 4, 1.0 - fx, fx))
+    stride = cw * 4
+    for dy_i in range(dh):
+        t = dy_i / max(1, dh - 1)
+        bg_r = 28.0 + 14.0 * t
+        bg_g = 34.0 + 16.0 * t
+        bg_b = 48.0 + 20.0 * t
+        sy = sy0 + (dy_i + 0.5) * bh / dh - 0.5
+        iy0 = max(0, min(ch - 1, int(sy)))
+        iy1 = min(ch - 1, iy0 + 1)
+        fy = max(0.0, min(1.0, sy - iy0))
+        iy = 1.0 - fy
+        r0 = iy0 * stride
+        r1 = iy1 * stride
+        do = dy_i * dw * 4
+        for xo0, xo1, ix, fx in xs_lut:
+            w00, w10, w01, w11 = ix * iy, fx * iy, ix * fy, fx * fy
+            o00, o10, o01, o11 = r0 + xo0, r0 + xo1, r1 + xo0, r1 + xo1
+            a00, a10 = canvas[o00 + 3] * inv255, canvas[o10 + 3] * inv255
+            a01, a11 = canvas[o01 + 3] * inv255, canvas[o11 + 3] * inv255
+            a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
+            if a > 0.005:
+                aw00, aw10, aw01, aw11 = a00 * w00, a10 * w10, a01 * w01, a11 * w11
+                ia = 1.0 - a
+                fb = int(canvas[o00] * aw00 + canvas[o10] * aw10 + canvas[o01] * aw01 + canvas[o11] * aw11 + bg_b * ia)
+                fg = int(canvas[o00 + 1] * aw00 + canvas[o10 + 1] * aw10 + canvas[o01 + 1] * aw01 + canvas[o11 + 1] * aw11 + bg_g * ia)
+                fr = int(canvas[o00 + 2] * aw00 + canvas[o10 + 2] * aw10 + canvas[o01 + 2] * aw01 + canvas[o11 + 2] * aw11 + bg_r * ia)
+                out[do] = 255 if fb > 255 else fb
+                out[do + 1] = 255 if fg > 255 else fg
+                out[do + 2] = 255 if fr > 255 else fr
+            else:
+                out[do] = int(bg_b)
+                out[do + 1] = int(bg_g)
+                out[do + 2] = int(bg_r)
+            out[do + 3] = 255
+            do += 4
+    return bytes(out)
 
 
 def hd_portrait_blits(model, hd_big, hd_small, include_rows=True):
@@ -375,7 +530,7 @@ def _hero(scene, model, portraits):
                     'Guests share the stage with P1 and save their own progress.', DIM, group=group)
         return
     c.text(x, 42, f'{who} \u00b7 {data.class_label(job)}', INK, scale=2, box=(x, 40, tw, 20), group=group)
-    c.paragraph((x, 66, tw, 22), data.CLASS_BLURB[data.class_index(job)], DIM, group=group)
+    c.paragraph((x, 66, tw, 22), data.class_blurb(job), DIM, group=group)
     info = model.slots.info(job, row['slot'])
     box = c.mark(group, 'slot', (x, 94, tw, 62))
     c.fill(*box, PANEL)
