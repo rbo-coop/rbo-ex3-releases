@@ -299,10 +299,11 @@ def build_windows_apply_script(
         "}\r\n"
         "Start-Sleep -Milliseconds 400\r\n"
         "Get-ChildItem -LiteralPath $root -Filter '*.updold' -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }\r\n"
-        "$stagingNorm = $staging.TrimEnd('\\', '/')\r\n"
+        "$stagingNorm = (Get-Item -LiteralPath $staging).FullName.TrimEnd('\\', '/')\r\n"
         "$failed = New-Object System.Collections.Generic.List[string]\r\n"
         "$copied = 0\r\n"
-        "$files = Get-ChildItem -LiteralPath $staging -File -Recurse -Force\r\n"
+        "$files = Get-ChildItem -LiteralPath $stagingNorm -File -Recurse -Force\r\n"
+        "Write-UpdLog \"[updater] stagingNorm='$stagingNorm' files=$($files.Count)\"\r\n"
         "foreach ($f in $files) {\r\n"
         "  $rel = $f.FullName.Substring($stagingNorm.Length).TrimStart('\\', '/')\r\n"
         "  if ($rel -ieq 'VERSION') { continue }\r\n"
@@ -380,11 +381,22 @@ def build_windows_apply_script(
 
 
 def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: str, relaunch: str | None) -> None:
-    helper = Path(tempfile.gettempdir()) / f"rbo-ex3-apply-{os.getpid()}.ps1"
+    work_dir = work_dir.resolve()
+    staging = staging.resolve()
+    root = root.resolve()
+    helper = Path(tempfile.gettempdir()).resolve() / f"rbo-ex3-apply-{os.getpid()}.ps1"
     my_pid = os.getpid()
     parent_pid = os.getppid() if hasattr(os, "getppid") else 0
     script = build_windows_apply_script(work_dir, staging, root, new_version, relaunch, my_pid, parent_pid)
     helper.write_text(script, encoding="utf-8-sig")
+    try:
+        (root / "work").mkdir(parents=True, exist_ok=True)
+        (root / "work" / "updater.log").write_text(
+            f"[updater] spawning PowerShell helper '{helper}' for {new_version} (root='{root}', staging='{staging}', relaunch='{relaunch or ''}')\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
     cmd = [
         "powershell",
         "-NoProfile",

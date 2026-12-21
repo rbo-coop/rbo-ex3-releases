@@ -1844,6 +1844,7 @@ if __name__=='__main__':
  _active_ui_jobs=[2,None,None]
  _secret_run_ticks=[0,0,0]
  _secret_regen_ticks=[0,0,0]
+ _secret_dead_notified=[False,False,False]
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
  _DOPPEL_ST8_PAT=struct.pack('<8i',127,15,6,0,1,-1,-1,-1)
@@ -1934,16 +1935,21 @@ if __name__=='__main__':
   in_preview=(read(0x4a5974)[0]==2)
   if not in_preview and _tavern_preview_x:
    _tavern_preview_x.clear()
+  _TAVERN_OK_ACTS={0,10,230,231,232,234,235}
   def _pin_actor(a,cid):
    put(a+0x34,cid)
-   if u.mem_read(a+0x60,1)[0]!=0:
-    u.mem_write(a+0x60,bytes([0,0]));put(a+0x6c,0)
-   put(a+0xa0,0);put(a+0xa4,0)
+   cur_act=u.mem_read(a+0x60,1)[0]
    if in_preview:
+    if cur_act!=0:
+     u.mem_write(a+0x60,bytes([0,0]));put(a+0x6c,0)
+    put(a+0xa0,0);put(a+0xa4,0)
     if a not in _tavern_preview_x:
      _tavern_preview_x[a]=read(a+0x98)[0]
     else:
      put(a+0x98,_tavern_preview_x[a])
+   elif cur_act not in _TAVERN_OK_ACTS:
+    u.mem_write(a+0x60,bytes([0,0]));put(a+0x6c,0)
+    put(a+0xa0,0);put(a+0xa4,0)
   ps=read(0xadff5c,3)
   for s in range(3):
    j=ujs[s]
@@ -1991,6 +1997,7 @@ if __name__=='__main__':
   """Apply player-only runtime bug fixes and FOB command gating to player slots 0..2 without touching enemy/boss slots 10..49."""
   _secret_run_ticks[:]=[0,0,0]
   _secret_regen_ticks[:]=[0,0,0]
+  _secret_dead_notified[:]=[False,False,False]
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
@@ -2061,6 +2068,25 @@ if __name__=='__main__':
       u.mem_write(fp45_0,struct.pack('<h',23))
       u.mem_write(fp45_1,struct.pack('<h',25))
       u.mem_write(fp45_1+6,struct.pack('<h',-1))
+     # 3. Player death & 3-lives respawn (mot 26 & mot 31): Boss Doppelganger's f45 ends with op 6 arg 0
+     #    (delete actor -> Bus Error crash & no respawn!) after a 30-frame boss death explosion.
+     #    Match Swordman: f06 branches on HP<=0 with op 7 (death blink) -> f44 (lying spr=79, dur=120)
+     #    -> f45 end=(6, 255, 0) which calls FUN_004468a0 for full 3-lives respawn / Game Over.
+     for dmot in (26,31):
+      df6=call(0x448500,p,dmot,6);df44=call(0x448500,p,dmot,44);df45=call(0x448500,p,dmot,45)
+      if df6 and df44 and df45:
+       u.mem_write(df6+0xb,bytes([7,44,0]))
+       u.mem_write(df44,struct.pack('<h',79));u.mem_write(df44+6,struct.pack('<h',120));u.mem_write(df44+0xb,bytes([1,0,0]))
+       u.mem_write(df45,struct.pack('<h',79));u.mem_write(df45+6,struct.pack('<h',1));u.mem_write(df45+0xb,bytes([6,255,0]))
+     # Populate Doppelganger's empty mot 221 (Game Over / eliminated lying pose called by FUN_00446860)
+     # using unused mot 26 f43 -> lying sprite 79 looping cleanly.
+     mtbl=read(dat+4)[0] if dat else 0
+     if mtbl and read(mtbl+221*12)[0]==0:
+      df43=call(0x448500,p,26,43)
+      foff26=read(mtbl+26*12+8)[0]
+      if df43:
+       u.mem_write(df43,struct.pack('<h',79));u.mem_write(df43+6,struct.pack('<h',-1));u.mem_write(df43+0xb,bytes([2,0,0]))
+       put(mtbl+221*12,1,0,foff26+43)
     except Exception as err:
      print("secret-fix: Doppelganger DAT patch skipped",err)
    if j==15 and cid==117 and p:
@@ -2072,6 +2098,18 @@ if __name__=='__main__':
      if fp20 and tuple(u.mem_read(fp20+0xb,2))==(6,0):
       u.mem_write(fp20+0xb,bytes([0,0]))
       print(f"secret-fix: patched player slot {s+1} Kafra mot 93 f20 @ {hex(fp20)}")
+     # Fix Kafra player death & 3-lives respawn (mot 26): Boss Kafra's f07 jumps to f18->f19->mot 110
+     # (infinite loop on ground, never calling FUN_004468a0!). Patch f07->f23 (spr=61, dur=120)->f24 end=(6,255,0).
+     kf7=call(0x448500,p,26,7);kf23=call(0x448500,p,26,23);kf24=call(0x448500,p,26,24)
+     if kf7 and kf23 and kf24:
+      u.mem_write(kf7+0xb,bytes([7,23,0]))
+      u.mem_write(kf23,struct.pack('<h',61));u.mem_write(kf23+6,struct.pack('<h',120));u.mem_write(kf23+0xb,bytes([1,0,0]))
+      u.mem_write(kf24,struct.pack('<h',61));u.mem_write(kf24+6,struct.pack('<h',1));u.mem_write(kf24+0xb,bytes([6,255,0]))
+     # Populate Kafra's empty mot 50 (respawn drop-in animation called by FUN_00446820) from her mot 233 fall/land.
+     dat=read(p+0x80c)[0]
+     mtbl=read(dat+4)[0] if dat else 0
+     if mtbl and read(mtbl+50*12)[0]==0 and read(mtbl+233*12)[0]>0:
+      u.mem_write(mtbl+50*12,bytes(u.mem_read(mtbl+233*12,12)))
      dat=read(p+0x80c)[0]
      btbl=read(dat+12)[0] if dat else 0
      if btbl:
@@ -2103,6 +2141,15 @@ if __name__=='__main__':
    act=u.mem_read(p+0x60,1)[0]
    frm=u.mem_read(p+0x61,1)[0]
    st_p=read(p+0x814)[0]
+   if st_p:
+    hp_now=signed32(read(st_p+0x18)[0])
+    if hp_now<=0:
+     if not _secret_dead_notified[s]:
+      _secret_dead_notified[s]=True
+      if life_state["active"]:life_state["last_hit_actor"]=p
+      call(0x436c40)
+    else:
+     _secret_dead_notified[s]=False
    # Look up this player's save record for Lv 1..10 skill scaling and passive regen.
    ridx=call(0x456790,s)
    rec=call(0x4562e0,ridx if ridx<30 else s)
