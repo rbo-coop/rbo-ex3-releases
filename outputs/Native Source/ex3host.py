@@ -2078,15 +2078,21 @@ if __name__=='__main__':
        u.mem_write(df6+0xb,bytes([7,44,0]))
        u.mem_write(df44,struct.pack('<h',79));u.mem_write(df44+6,struct.pack('<h',120));u.mem_write(df44+0xb,bytes([1,0,0]))
        u.mem_write(df45,struct.pack('<h',79));u.mem_write(df45+6,struct.pack('<h',1));u.mem_write(df45+0xb,bytes([6,255,0]))
-     # Populate Doppelganger's empty mot 221 (Game Over / eliminated lying pose called by FUN_00446860)
-     # using unused mot 26 f43 -> lying sprite 79 looping cleanly.
+     # Populate Doppelganger's missing system/stage motions (player slot only; Boss Doppelganger untouched):
+     # - mot 221: Game Over / eliminated lying pose (called by FUN_00446860) -> unused mot 26 f43 (spr=79)
+     # - mot 233: ceiling/pit drop-in (Stage 2 Ant Hell quicksand softlock!) -> copy mot 240 (7-frame fall/land)
+     # - mot 220/227: cutscene stand-in / idle -> copy mot 235 / 230
      mtbl=read(dat+4)[0] if dat else 0
-     if mtbl and read(mtbl+221*12)[0]==0:
-      df43=call(0x448500,p,26,43)
-      foff26=read(mtbl+26*12+8)[0]
-      if df43:
-       u.mem_write(df43,struct.pack('<h',79));u.mem_write(df43+6,struct.pack('<h',-1));u.mem_write(df43+0xb,bytes([2,0,0]))
-       put(mtbl+221*12,1,0,foff26+43)
+     if mtbl:
+      if read(mtbl+221*12)[0]==0:
+       df43=call(0x448500,p,26,43)
+       foff26=read(mtbl+26*12+8)[0]
+       if df43:
+        u.mem_write(df43,struct.pack('<h',79));u.mem_write(df43+6,struct.pack('<h',-1));u.mem_write(df43+0xb,bytes([2,0,0]))
+        put(mtbl+221*12,1,0,foff26+43)
+      for dst_m,src_m in ((233,240),(220,235),(227,230)):
+       if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
+        u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
     except Exception as err:
      print("secret-fix: Doppelganger DAT patch skipped",err)
    if j==15 and cid==117 and p:
@@ -2105,11 +2111,16 @@ if __name__=='__main__':
       u.mem_write(kf7+0xb,bytes([7,23,0]))
       u.mem_write(kf23,struct.pack('<h',61));u.mem_write(kf23+6,struct.pack('<h',120));u.mem_write(kf23+0xb,bytes([1,0,0]))
       u.mem_write(kf24,struct.pack('<h',61));u.mem_write(kf24+6,struct.pack('<h',1));u.mem_write(kf24+0xb,bytes([6,255,0]))
-     # Populate Kafra's empty mot 50 (respawn drop-in animation called by FUN_00446820) from her mot 233 fall/land.
+     # Populate Kafra's missing system/stage motions (player slot only; Boss Kafra untouched):
+     # - mot 50: respawn drop-in (FUN_00446820) -> copy mot 233 (6-frame fall/land)
+     # - mot 52: stage clear victory pose (FUN_00447720) -> copy mot 230
+     # - mot 27: spinning knockdown -> copy patched mot 26; mot 11/37/40 -> copy 10/36/39
      dat=read(p+0x80c)[0]
      mtbl=read(dat+4)[0] if dat else 0
-     if mtbl and read(mtbl+50*12)[0]==0 and read(mtbl+233*12)[0]>0:
-      u.mem_write(mtbl+50*12,bytes(u.mem_read(mtbl+233*12,12)))
+     if mtbl:
+      for dst_m,src_m in ((50,233),(52,230),(27,26),(11,10),(37,36),(40,39)):
+       if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
+        u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
      dat=read(p+0x80c)[0]
      btbl=read(dat+12)[0] if dat else 0
      if btbl:
