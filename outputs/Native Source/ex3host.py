@@ -1711,9 +1711,10 @@ if __name__=='__main__':
     steps+=1
     nxt,surf=read(cur+4,2)
     if surf and surf in surfs and read(cur+0x80)[0]:
-     # cur+0x8c != 0 is a framed white speech/Vending sign bubble (drawn with black
-     # vertex tint). Only replace standalone floating skill-cast bubbles (cur+0x8c==0).
-     if read(cur+0x8c)[0]!=0:
+     # cur+0x70 != 0 / cur+0x74 != 0 is a framed RO speech/chat/Vending/victory bubble
+     # rendered by FUN_004507b0 with 0xff000000 (black) vertex tint + RO frame; cur+0x8c != 0
+     # is fixed-Y framed text. Only replace standalone floating skill-cast shouts.
+     if read(cur+0x70)[0]!=0 or read(cur+0x74)[0]!=0 or read(cur+0x8c)[0]!=0:
       if surf in hud_overrides:
        del hud_overrides[surf]
        _hud_tex_ver+=1
