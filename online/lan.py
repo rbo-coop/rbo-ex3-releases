@@ -231,6 +231,7 @@ class Seat:
         last = None
         last_room = None
         chat_seen = max(0, self.room.chat_seq - 10)
+        save_seen = 0
         while self.pc is pc:
             if ch.readyState=='open':
                 with self.lock:
@@ -238,6 +239,8 @@ class Seat:
                              self.room.phase,self.notice)
                     pong = self.pending_pong
                     self.pending_pong = None
+                    sseq = getattr(self, 'save_seq', 0)
+                    sblob = getattr(self, 'pending_save_out', None) if sseq > save_seen else None
                 if state!=last:
                     try:ch.send(json.dumps(state))
                     except Exception:break
@@ -245,6 +248,11 @@ class Seat:
                 if pong is not None:
                     try:ch.send(json.dumps({'pong':pong}))
                     except Exception:break
+                if sblob:
+                    import base64 as _b64
+                    try:ch.send(json.dumps({'save':_b64.b64encode(sblob).decode('ascii')}))
+                    except Exception:break
+                    save_seen = sseq
                 snap = self.room.room_snapshot()
                 if snap!=last_room:
                     try:ch.send(json.dumps({'room':snap}))
@@ -524,13 +532,23 @@ class Room:
         if request.path=='/switch':
             session=request.headers.get('Session','')
             body_text=await request.text()
-            if len(body_text)>4096:raise web.HTTPRequestEntityTooLarge(4096,len(body_text))
+            if len(body_text)>8192:raise web.HTTPRequestEntityTooLarge(8192,len(body_text))
             try:
                 fields=json.loads(body_text)
                 if not isinstance(fields,dict):raise ValueError()
                 choice=Choice.parse(fields)
             except (TypeError,ValueError):
                 raise web.HTTPBadRequest(text='Use 1–7 letters or digits and choose a class.')
+            sw_save=None
+            if isinstance(fields.get('save_b64'),str):
+                import base64, binascii
+                try:
+                    raw_sv=base64.b64decode(fields['save_b64'].encode('ascii'),validate=True)
+                except (binascii.Error,ValueError,UnicodeEncodeError):
+                    raise web.HTTPBadRequest(text='Invalid save file encoding.')
+                if len(raw_sv)!=0x66c:
+                    raise web.HTTPBadRequest(text='Invalid save file size.')
+                sw_save=raw_sv
             with self.roster:
                 if self.locked:raise web.HTTPConflict(text='Cannot switch while a stage is running.')
                 seat=next((s for s in self.seats if session and s.session and secrets.compare_digest(s.session,session) and s.pc),None)
@@ -538,6 +556,7 @@ class Room:
                 seat.choice=choice
                 seat.lobby_ready=False
                 seat.notice='Switched'
+                if sw_save is not None:seat.pending_save=sw_save
             self.post_chat(0,'',f'{choice.name} switched character')
             self.bump_room()
             return web.json_response({'ok':True},headers={'Cache-Control':'no-store'})
@@ -556,7 +575,7 @@ class Room:
                 raise web.HTTPBadRequest()
             return web.Response(text='ok')
         body_text=await request.text()
-        if len(body_text)>4096:raise web.HTTPRequestEntityTooLarge(4096,len(body_text))
+        if len(body_text)>8192:raise web.HTTPRequestEntityTooLarge(8192,len(body_text))
         try:
             fields=json.loads(body_text)
             if not isinstance(fields,dict):raise ValueError()

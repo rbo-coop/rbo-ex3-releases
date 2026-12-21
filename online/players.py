@@ -58,7 +58,8 @@ class Profiles:
     def __init__(self,room,test=False):
         self.room=room
         self.temp=tempfile.TemporaryDirectory() if test else None
-        self.root=Path(self.temp.name) if test else Path('work/lan/guests')
+        _work=Path(os.getenv('EX3_WORK_DIR','').strip()) if os.getenv('EX3_WORK_DIR','').strip() else Path('work')
+        self.root=Path(self.temp.name) if test else (_work/'lan'/'guests')
         room.guest_root=self.root
         from online.builds import Builds
         self.builds=room.builds=Builds(self)
@@ -107,6 +108,22 @@ class Profiles:
                     os.replace(tmp_u,path)
                 finally:
                     if tmp_u:tmp_u.unlink(missing_ok=True)
+                name=unicodedata.normalize('NFKC',data[4:20].split(b'\0')[0].decode('cp932','ignore'))
+                lv,=struct.unpack_from('<I',data,0x18)
+                pts,=struct.unpack_from('<I',data,0x38)
+                sp,=struct.unpack_from('<I',data,0x504)
+                summary=dict(name=name[:7],level=lv,stats=struct.unpack_from('<6I',data,0x20),keys=[])
+                info_tmp=None
+                try:
+                    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False,mode='w',encoding='utf-8') as out:
+                        info_tmp=Path(out.name)
+                        json.dump(summary,out)
+                        out.flush()
+                    os.replace(info_tmp,path.with_suffix('.info'))
+                finally:
+                    if info_tmp:info_tmp.unlink(missing_ok=True)
+                seat.stats=(lv,pts,sp)
+                seat.notice=f'Loaded {name[:7]} Lv.{lv}'
             print('LAN imported uploaded save',seat.slot+2,choice.job)
             return data
         except (OSError,ValueError) as uerr:

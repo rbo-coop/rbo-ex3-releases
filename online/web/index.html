@@ -107,7 +107,7 @@ body:not(.connected) #touchPad,body.touch-off #touchPad{display:none!important}
 <header><strong id="seat">EX3 · Multiplayer</strong><span id="status" role="status">Loading controls…</span><span id="save"></span></header>
 <div id="hudLeft" hidden><span class="hudPill"><strong id="hudSeat">P2</strong><span id="hudStatus">Waiting</span></span><button id="checkStatus" hidden>Check Status</button></div>
 <div id="hudRight" hidden><span class="hudPill" style="padding:3px 6px"><canvas id="fps" width="260" height="40" aria-label="Displayed frames per second and ping"></canvas></span><button id="menuBtn" type="button" title="Game menu">⚙</button></div>
-<div id="gameMenu" hidden><button id="quality" type="button">Quality: HD</button><button id="latency" type="button">Buffer: Low lag</button><button id="keysBtn" type="button">Controls (Keys)</button><button id="touchToggle" type="button">Touch Pad: Auto</button><button id="edgeRunToggle" type="button">Drag to Run: On</button><button id="sound" type="button">Sound on</button><button id="fullscreen" type="button">Fullscreen</button><span id="actions"></span></div>
+<div id="gameMenu" hidden><button id="quality" type="button">Quality: HD</button><button id="latency" type="button">Buffer: Low lag</button><button id="keysBtn" type="button">Controls (Keys)</button><button id="touchToggle" type="button">Touch Pad: Auto</button><button id="edgeRunToggle" type="button">Drag to Run: On</button><button id="downloadSave" type="button" hidden>Download Save (.sv4)</button><button id="sound" type="button">Sound on</button><button id="fullscreen" type="button">Fullscreen</button><span id="actions"></span></div>
 <section id="setup"><h1>Choose your character</h1>
 <div id="invite" hidden><label for="secret">Room code on the Mac</label><input id="secret" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="000 000"></div>
 <div id="draftBar" hidden></div>
@@ -115,6 +115,7 @@ body:not(.connected) #touchPad,body.touch-off #touchPad{display:none!important}
 <div id="fields"><label>Class and variant<select id="job"></select></label>
 <label>Save slot<select id="slot"><option>1</option><option>2</option><option>3</option></select></label>
 <label>Character name<input id="name" maxlength="7" value="Guest" autocomplete="off"></label></div>
+<div id="localSaveRow" class="row" style="margin:6px 0 4px;align-items:center"><input id="saveFile" type="file" accept=".sv4" hidden><button id="importSaveBtn" type="button">Load local save (.sv4)</button><button id="clearSaveBtn" type="button" hidden>Clear</button><span id="saveFileName" style="font-size:12px;color:#9ae1c6"></span></div>
 <details id="resume" hidden><summary>Keep or restore your character</summary>
 <p>Saves are kept on the host under your profile key. Use the same <strong>passphrase</strong> (or copy your key) to resume on new Pinggy links.</p>
 <div class="row"><input id="profileKey" aria-label="Private character key" autocomplete="off" spellcheck="false" maxlength="48"><button id="copyKey" type="button">Copy key</button></div>

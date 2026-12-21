@@ -3026,14 +3026,37 @@ if __name__=='__main__':
     subprocess.run(["pbcopy"],input=str(text),text=True,check=False)
    except Exception:pass
 
- def _load_or_build_record(job_id,slot_num,char_name):
+ def _find_char_save(job_id,slot_num):
   cdir=work/'characters'
+  p=cdir/f'class-{job_id}-s{slot_num}.sv4'
+  if p.is_file() and p.stat().st_size==0x66c:return p
+  if slot_num==1:
+   p2=cdir/f'class-{job_id}.sv4'
+   if p2.is_file() and p2.stat().st_size==0x66c:return p2
+  return None
+
+ def _decode_char_brief(path,job_id):
+  if not path or not path.is_file():return None
   eng_job=ex3ui.data.engine_job(job_id)
-  sfx='' if slot_num==1 else f'-s{slot_num}'
-  cand=cdir/f'class-{job_id}{sfx}.sv4'
-  if not cand.is_file() and slot_num==1:cand=cdir/f'class-{job_id}.sv4'
   tmp=save_root/'chr_data30.sv4'
-  if cand.is_file():
+  try:
+   blob=path.read_bytes()
+   if len(blob)!=0x66c:return None
+   tmp.write_bytes(blob)
+   if call(0x456a90,29,gate+0xd000)!=1 or read(gate+0xd000)[0]!=eng_job:return None
+   import unicodedata as _ud
+   raw=bytes(u.mem_read(gate+0xd000+4,16)).split(b'\x00',1)[0]
+   nm=''.join(ch for ch in _ud.normalize('NFKC',raw.decode('cp932','ignore')) if ch.isalnum())[:7] or 'Saved'
+   lv=read(gate+0xd000+0x18)[0]
+   return nm,lv
+  except Exception:return None
+  finally:tmp.unlink(missing_ok=True)
+
+ def _load_or_build_record(job_id,slot_num,char_name):
+  eng_job=ex3ui.data.engine_job(job_id)
+  cand=_find_char_save(job_id,slot_num)
+  tmp=save_root/'chr_data30.sv4'
+  if cand and cand.is_file():
    try:
     blob=cand.read_bytes()
     if len(blob)==0x66c:
@@ -3055,22 +3078,23 @@ if __name__=='__main__':
 
  def _pick_guest_character(title="CHARACTER",allow_save_toggle=False):
   import json as _json
+  if 'import_legacy_characters' in globals():
+   try:import_legacy_characters()
+   except Exception:pass
   jobs=[
    (2,"Swordman M"),(3,"Swordman F"),(4,"Archer M"),(5,"Archer F"),
    (6,"Magician M"),(7,"Magician F"),(8,"Merchant M"),(9,"Merchant F"),
    (10,"Acolyte M"),(11,"Acolyte F"),(12,"Thief M"),(13,"Thief F"),
    (14,"Doppelganger"),(15,"Kafra"),
   ]
-  def _find_local_save(jid,snum):
-   cdir=Path("work")/"characters"
-   sfx="" if snum==1 else f"-s{snum}"
-   p=cdir/f"class-{jid}{sfx}.sv4"
-   if p.is_file() and p.stat().st_size==0x66c:return p
-   if snum==1:
-    p2=cdir/f"class-{jid}-s1.sv4"
-    if p2.is_file() and p2.stat().st_size==0x66c:return p2
-   return None
-  cfg_p=Path("work")/"lan"/"stream_char.json"
+  brief_cache={}
+  def _slot_info(jid,snum):
+   key=(jid,snum)
+   if key not in brief_cache:
+    p=_find_char_save(jid,snum)
+    brief_cache[key]=(p,_decode_char_brief(p,jid) if p else None)
+   return brief_cache[key]
+  cfg_p=work/"lan"/"stream_char.json"
   ji,sl,nm,use_local=0,1,"PLAYER",True
   if cfg_p.is_file():
    try:
@@ -3092,7 +3116,7 @@ if __name__=='__main__':
    if k&0x40000:time.sleep(0.016);continue
    if k&0x10000:k=(k&~0x10000)|32
    pr=k&~prev;prev=k
-   found_sv=_find_local_save(jobs[ji][0],sl) if allow_save_toggle else None
+   found_sv,brief=_slot_info(jobs[ji][0],sl)
    if pr&4:cur=(cur-1)%n_rows
    elif pr&8:cur=(cur+1)%n_rows
    elif pr&1:
@@ -3114,27 +3138,32 @@ if __name__=='__main__':
     elif allow_save_toggle and cur==3:
      use_local=not use_local
     elif cur==(4 if allow_save_toggle else 3):
+     eff_nm=brief[0] if (use_local and brief) else nm
      try:
       cfg_p.parent.mkdir(parents=True,exist_ok=True)
       cfg_p.write_text(_json.dumps({"job":jobs[ji][0],"slot":sl,"name":nm,"use_local":use_local}),encoding="utf-8")
      except Exception:pass
      if allow_save_toggle:
-      sv_out=found_sv if (use_local and found_sv) else None
-      return jobs[ji][0],sl,nm,sv_out
-     return jobs[ji][0],sl,nm
+      save_dest=(work/'characters'/f'class-{jobs[ji][0]}-s{sl}.sv4') if use_local else None
+      upload_src=found_sv if (use_local and found_sv) else None
+      return jobs[ji][0],sl,eff_nm,save_dest,upload_src
+     return jobs[ji][0],sl,eff_nm
     elif cur==(5 if allow_save_toggle else 4):return None
-   rows=[f"< Class: {jobs[ji][1]} >",f"< Save Slot: {sl} >",f"Name: {nm}"]
+   slot_desc=f"{sl} ({brief[0]} Lv.{brief[1]})" if brief else f"{sl} (Empty)"
+   rows=[f"< Class: {jobs[ji][1]} >",f"< Save Slot: {slot_desc} >",f"Name: {brief[0] if (use_local and brief) else nm}"]
    if allow_save_toggle:
-    sv_lbl="No save found" if not found_sv else ("Yes (sync)" if use_local else "No (host save)")
+    if not use_local:sv_lbl="No (host save)"
+    elif brief:sv_lbl=f"Yes - {brief[0]} Lv.{brief[1]} (sync)"
+    else:sv_lbl="New (sync to local)"
     rows.append(f"< Local Save: {sv_lbl} >")
    rows.extend(["Continue","Back"])
    raw=bytearray(render())
-   sc=cache.get((cur,ji,sl,nm,use_local if allow_save_toggle else None,bool(found_sv)),lambda:ex3ui.multiplayer.paint_menu(rows,cur,"","",title_override=title))
+   sc=cache.get((cur,ji,sl,nm,use_local if allow_save_toggle else None,brief),lambda:ex3ui.multiplayer.paint_menu(rows,cur,"","",title_override=title))
    ex3ui.present(raw,sc)
    window.present((c.c_char*len(raw)).from_buffer(raw))
    time.sleep(max(0,t0+1/60-time.monotonic()))
 
- def _run_lockstep_battle(sess,stage_idx,mode_id,records,slots,delay,my_name="",ui_jobs=None):
+ def _run_lockstep_battle(sess,stage_idx,mode_id,records,slots,delay,my_name="",ui_jobs=None,local_save_info=None):
   global audio_pending,ticks
   import base64 as _b64
   window.stopCue(-2);window.stopCue(-1)
@@ -3273,6 +3302,26 @@ if __name__=='__main__':
     deadline=max(deadline+1/60,time.monotonic()-1/120)
     time.sleep(max(0,deadline-time.monotonic()))
   finally:
+   if local_save_info and sess.slot in slots:
+    try:
+     my_idx=slots.index(sess.slot)
+     ls_job,ls_slot=local_save_info
+     addr=call(0x4562e0,my_idx)
+     if read(addr)[0]==ex3ui.data.engine_job(ls_job):
+      data_b=bytes(u.mem_read(addr,0x660))
+      u.mem_write(gate+0xd000,data_b)
+      tmp_sv=save_root/'chr_data30.sv4'
+      if call(0x456b00,29,gate+0xd000)==1 and tmp_sv.is_file():
+       blob=tmp_sv.read_bytes()
+       if len(blob)==0x66c:
+        dest=work/'characters'/f'class-{ls_job}-s{ls_slot}.sv4'
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as tf:
+         tf.write(blob);tf.flush();os.fsync(tf.fileno());tmp_p=Path(tf.name)
+        os.replace(tmp_p,dest)
+      tmp_sv.unlink(missing_ok=True)
+    except Exception as _lse:
+     print("[lockstep] local save sync failed:",_lse,file=sys.stderr,flush=True)
    reset_party_lives()
    window.stopCue(-2);window.stopCue(-1)
    try:call(0x43bec0,0)
@@ -3342,7 +3391,7 @@ if __name__=='__main__':
         recs.append(_b64.b64encode(_load_or_build_record(2,1,f"P{sl+1}")).decode("ascii"))
       sess.send_start(stage_idx,0,jobs,recs,slots,delay=ls_delay,seed=0x52424f33)
       try:
-       return _run_lockstep_battle(sess,stage_idx,0,recs,slots,ls_delay,h_name,ui_jobs=jobs)
+       return _run_lockstep_battle(sess,stage_idx,0,recs,slots,ls_delay,h_name,ui_jobs=jobs,local_save_info=(h_job,h_slot))
       except Exception as e:
        import traceback;traceback.print_exc()
        return str(e)
@@ -3395,7 +3444,7 @@ if __name__=='__main__':
     if sess.start_ev.is_set() and sess.start_msg:
      sm=sess.start_msg
      try:
-      return _run_lockstep_battle(sess,sm["stage"],sm.get("mode",0),sm["records"],sm["slots"],sm.get("delay",4),g_name,ui_jobs=sm.get("jobs"))
+      return _run_lockstep_battle(sess,sm["stage"],sm.get("mode",0),sm["records"],sm["slots"],sm.get("delay",4),g_name,ui_jobs=sm.get("jobs"),local_save_info=(g_job,g_slot))
      except Exception as e:
       import traceback;traceback.print_exc()
       return str(e)
@@ -3450,7 +3499,7 @@ if __name__=='__main__':
       from online.guest_stream import run_stream_guest
      except Exception as e:
       return f"Stream unavailable ({e})"
-     res=run_stream_guest(url,window,ch[0],ch[1],ch[2],pin=pin,local_save_path=ch[3])
+     res=run_stream_guest(url,window,ch[0],ch[1],ch[2],pin=pin,local_save_path=ch[3],upload_save_path=ch[4])
      if res=="quit":save_temp.cleanup();raise SystemExit(0)
      reset_title_screen()
      return "Left room." if res=="left" else str(res)

@@ -5,7 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 from online.protocol.pad import BUTTONS, EDGE, HEADER, U32, newer
 
-PROFILE_KEY_PATH = Path('work/lan/profile.key')
+_WORK_DIR = Path(os.getenv('EX3_WORK_DIR', '').strip()) if os.getenv('EX3_WORK_DIR', '').strip() else Path('work')
+PROFILE_KEY_PATH = _WORK_DIR / 'lan' / 'profile.key'
 
 
 def load_or_create_key():
@@ -80,7 +81,7 @@ def _frame_to_bgra(frame):
     return raw, scale
 
 
-def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save_path=None):
+def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save_path=None, upload_save_path=None):
     """Connect to a host room over WebSocket /stream inside the native window.
 
     Returns 'left' on Esc exit, 'quit' if window closed, or an error string.
@@ -265,12 +266,13 @@ def run_stream_guest(url, window, job, slot=1, name='PLAYER', pin='', local_save
             'codec': 'h264',
         }
         save_dest = Path(local_save_path) if local_save_path else None
-        if save_dest and save_dest.is_file():
+        save_src = Path(upload_save_path) if upload_save_path else save_dest
+        if save_src and save_src.is_file():
             try:
-                raw_sv = save_dest.read_bytes()
+                raw_sv = save_src.read_bytes()
                 if len(raw_sv) == 0x66c:
                     payload['save_b64'] = base64.b64encode(raw_sv).decode('ascii')
-                    print(f'[stream] uploading local save {save_dest}', file=sys.stderr, flush=True)
+                    print(f'[stream] uploading local save {save_src}', file=sys.stderr, flush=True)
             except OSError as e:
                 print(f'[stream] could not read local save: {e}', file=sys.stderr, flush=True)
         try:

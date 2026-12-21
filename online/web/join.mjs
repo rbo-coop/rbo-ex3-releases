@@ -319,6 +319,50 @@ async function post(path,body='',Session=''){
   }
   return r;
 }
+let uploadedSaveB64=null,latestSyncedSaveB64=null;
+const saveFileInput=el('saveFile'),importSaveBtn=el('importSaveBtn'),clearSaveBtn=el('clearSaveBtn'),saveFileName=el('saveFileName'),downloadSaveBtn=el('downloadSave');
+if(importSaveBtn&&saveFileInput){
+  importSaveBtn.onclick=()=>saveFileInput.click();
+  saveFileInput.onchange=async()=>{
+    const f=saveFileInput.files?.[0];
+    if(!f)return;
+    const buf=new Uint8Array(await f.arrayBuffer());
+    if(buf.length!==0x66c){show('Invalid .sv4 file (expected 1644 bytes).');saveFileInput.value='';return;}
+    let bin='';for(let i=0;i<buf.length;i++)bin+=String.fromCharCode(buf[i]);
+    uploadedSaveB64=btoa(bin);
+    const m=f.name.match(/^class-(\d+)(?:-s([123]))?\.sv4$/i);
+    if(m){
+      const jv=Number(m[1]),sv=m[2]?Number(m[2]):1;
+      if(Array.from(el('job').options).some(o=>Number(o.value)===jv))el('job').value=String(jv);
+      slot.value=String(sv);
+      changeField();
+    }
+    if(saveFileName)saveFileName.textContent='Using '+f.name;
+    if(clearSaveBtn)clearSaveBtn.hidden=false;
+    show('Local save ready — select matching class if needed and join');
+  };
+}
+if(clearSaveBtn){
+  clearSaveBtn.onclick=()=>{
+    uploadedSaveB64=null;
+    if(saveFileInput)saveFileInput.value='';
+    if(saveFileName)saveFileName.textContent='';
+    clearSaveBtn.hidden=true;
+  };
+}
+if(downloadSaveBtn){
+  downloadSaveBtn.onclick=()=>{
+    if(!latestSyncedSaveB64)return;
+    const bin=atob(latestSyncedSaveB64);
+    const bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    a.download=`class-${profile?.job||2}-s${profile?.slot||1}.sv4`;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  };
+}
 function state(c,peer){
   c.onmessage=e=>{
     if(peer!==pc)return;
@@ -326,6 +370,10 @@ function state(c,peer){
     if(data&&!Array.isArray(data)){
       if(data.chat)appendChat(...data.chat);
       else if(data.room)renderRoom(data.room);
+      else if(typeof data.save==='string'){
+        latestSyncedSaveB64=data.save;
+        if(downloadSaveBtn)downloadSaveBtn.hidden=false;
+      }
       else if(data.pong!==undefined){
         const rtt=Math.round(performance.now()-Number(data.pong));
         if(rtt>=0&&rtt<10000){lastRtt=rtt;refreshMeter();}
@@ -357,6 +405,11 @@ async function connect(){
   try{
     const offer=await (await post('/offer',JSON.stringify({...profile,resume:session,transport:tryWebRtc?'webrtc':'ws'}))).json();
     if(id!==sequence)return;
+    delete profile.save_b64;
+    uploadedSaveB64=null;
+    if(saveFileInput)saveFileInput.value='';
+    if(saveFileName)saveFileName.textContent='';
+    if(clearSaveBtn)clearSaveBtn.hidden=true;
     session=offer.session;
     if(online)save('profile',owner);
     save('slot',String(profile.slot));save('job',String(profile.job));save('name',profile.name);
@@ -432,11 +485,15 @@ async function connect(){
 join.onclick=async()=>{
   if(switchingChar){
     const nextProf=selection();
+    if(uploadedSaveB64)nextProf.save_b64=uploadedSaveB64;
     if(!/^[A-Za-z0-9]{1,7}$/.test(nextProf.name))return show('Use 1–7 letters or digits');
     join.disabled=true;
     try{
       await post('/switch',JSON.stringify(nextProf),session);
-      profile=nextProf;
+      profile=nextProf;uploadedSaveB64=null;
+      if(saveFileInput)saveFileInput.value='';
+      if(saveFileName)saveFileName.textContent='';
+      if(clearSaveBtn)clearSaveBtn.hidden=true;
       save('slot',String(profile.slot));save('job',String(profile.job));save('name',profile.name);
       switchingChar=false;el('setup').classList.remove('overlay');el('setup').hidden=true;
       el('actions').append(join);join.textContent='Leave';
@@ -458,6 +515,7 @@ join.onclick=async()=>{
     owner=key;
   }
   profile=selection();
+  if(uploadedSaveB64)profile.save_b64=uploadedSaveB64;
   if(panel==='confirm')profile.build=draft;
   else if(panel!=='party')return;
   if(!/^[A-Za-z0-9]{1,7}$/.test(profile.name))return show('Use 1–7 letters or digits');
@@ -550,6 +608,7 @@ function redraw(debounce=false){
   revision++;
   const party=panel==='party';
   el('fields').hidden=!party;
+  if(el('localSaveRow'))el('localSaveRow').hidden=!party;
   el('resume').hidden=!party||!online;
   el('custom').hidden=!party||existing;
   el('controls').hidden=party;
