@@ -7,7 +7,12 @@ from .canvas import Rect
 from .theme import (BLACK, DIM, FAINT, FOCUS, FOCUS_FILL, GOLD, GOLD_DARK, INK, OK,
                     PANEL, PANEL_HI, PANEL_LO, Scene, chip, hint_bar, window)
 
+from pathlib import Path
 import struct
+import zlib
+
+_CUSTOM_PORTRAIT_DIR = Path(__file__).resolve().parent / 'portraits'
+_CUSTOM_PNG_CACHE = {}
 
 # Face area of the engine's class card, below the card's top border and inside ◄ ► arrows.
 PORTRAIT = Rect(42, 8, 130, 128)
@@ -118,6 +123,186 @@ _SECRET_PORTRAIT_SPEC = {
     14: ('DOPPELGANGER.DAT', 0, 0.58, -2, -4, -80, 50),
     15: ('KAFRA.DAT', 2, 0.66, 12, -8, -120, 120),
 }
+
+
+def _decode_png_rgba(path):
+    """Minimal stdlib 8-bit RGBA/RGB PNG decoder (no Pillow required)."""
+    raw_file = Path(path).read_bytes()
+    if len(raw_file) < 33 or raw_file[:8] != b'\x89PNG\r\n\x1a\n':
+        return None
+    pos = 8
+    idat = bytearray()
+    w = h = bd = ct = 0
+    while pos + 12 <= len(raw_file):
+        ln, typ = struct.unpack_from('>I4s', raw_file, pos)
+        chunk = raw_file[pos + 8:pos + 8 + ln]
+        pos += 12 + ln
+        if typ == b'IHDR' and len(chunk) >= 10:
+            w, h, bd, ct = struct.unpack('>IIBB', chunk[:10])
+        elif typ == b'IDAT':
+            idat.extend(chunk)
+        elif typ == b'IEND':
+            break
+    if bd != 8 or ct not in (2, 6) or w <= 0 or h <= 0 or not idat:
+        return None
+    bpp = 4 if ct == 6 else 3
+    stride = w * bpp
+    raw = zlib.decompress(bytes(idat))
+    if len(raw) < h * (stride + 1):
+        return None
+    out = bytearray(h * stride)
+    for y in range(h):
+        ft = raw[y * (stride + 1)]
+        src = raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)]
+        row = y * stride
+        if ft == 0:
+            out[row:row + stride] = src
+            continue
+        prev = (y - 1) * stride
+        for x in range(stride):
+            a = out[row + x - bpp] if x >= bpp else 0
+            b = out[prev + x] if y > 0 else 0
+            v = src[x]
+            if ft == 1:
+                out[row + x] = (v + a) & 255
+            elif ft == 2:
+                out[row + x] = (v + b) & 255
+            elif ft == 3:
+                out[row + x] = (v + ((a + b) >> 1)) & 255
+            elif ft == 4:
+                c = out[prev + x - bpp] if (y > 0 and x >= bpp) else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                out[row + x] = (v + pr) & 255
+            else:
+                return None
+    if bpp == 3:
+        rgba = bytearray(w * h * 4)
+        for i in range(w * h):
+            rgba[i * 4:i * 4 + 3] = out[i * 3:i * 3 + 3]
+            rgba[i * 4 + 3] = 255
+        return w, h, bytes(rgba)
+    return w, h, bytes(out)
+
+
+def load_custom_portrait(job, size=(PORTRAIT.w, PORTRAIT.h)):
+    """Load a custom RGBA PNG portrait from ex3ui/portraits/<job>.png composited onto the card backdrop."""
+    cached = _CUSTOM_PNG_CACHE.get(job)
+    if cached is None:
+        png_path = _CUSTOM_PORTRAIT_DIR / f'{job}.png'
+        if not png_path.is_file():
+            _CUSTOM_PNG_CACHE[job] = False
+            return None
+        try:
+            decoded = _decode_png_rgba(png_path)
+        except Exception:
+            decoded = None
+        _CUSTOM_PNG_CACHE[job] = decoded if decoded else False
+        cached = _CUSTOM_PNG_CACHE[job]
+    if not cached:
+        return None
+    sw, sh, px = cached
+    dw, dh = size
+    out = bytearray(dw * dh * 4)
+    inv255 = 1.0 / 255.0
+    if sw == dw and sh == dh:
+        do = 0
+        for dy in range(dh):
+            t = dy / max(1, dh - 1)
+            bg_r = 28.0 + 14.0 * t
+            bg_g = 34.0 + 16.0 * t
+            bg_b = 48.0 + 20.0 * t
+            for dx in range(dw):
+                a = px[do + 3] * inv255
+                if a > 0.001:
+                    ia = 1.0 - a
+                    fb = int(px[do + 2] * a + bg_b * ia + 0.5)
+                    fg = int(px[do + 1] * a + bg_g * ia + 0.5)
+                    fr = int(px[do] * a + bg_r * ia + 0.5)
+                    out[do] = 255 if fb > 255 else fb
+                    out[do + 1] = 255 if fg > 255 else fg
+                    out[do + 2] = 255 if fr > 255 else fr
+                else:
+                    out[do] = int(bg_b)
+                    out[do + 1] = int(bg_g)
+                    out[do + 2] = int(bg_r)
+                out[do + 3] = 255
+                do += 4
+        return bytes(out)
+    if sw == dw * 2 and sh == dh * 2:
+        stride = sw * 4
+        do = 0
+        for dy in range(dh):
+            t = dy / max(1, dh - 1)
+            bg_r = 28.0 + 14.0 * t
+            bg_g = 34.0 + 16.0 * t
+            bg_b = 48.0 + 20.0 * t
+            r0 = (dy * 2) * stride
+            r1 = r0 + stride
+            for dx in range(dw):
+                o00, o10 = r0 + dx * 8, r0 + dx * 8 + 4
+                o01, o11 = r1 + dx * 8, r1 + dx * 8 + 4
+                a00, a10 = px[o00 + 3] * inv255, px[o10 + 3] * inv255
+                a01, a11 = px[o01 + 3] * inv255, px[o11 + 3] * inv255
+                a = 0.25 * (a00 + a10 + a01 + a11)
+                if a > 0.001:
+                    ia = 1.0 - a
+                    fr = int(0.25 * (px[o00] * a00 + px[o10] * a10 + px[o01] * a01 + px[o11] * a11) + bg_r * ia + 0.5)
+                    fg = int(0.25 * (px[o00 + 1] * a00 + px[o10 + 1] * a10 + px[o01 + 1] * a01 + px[o11 + 1] * a11) + bg_g * ia + 0.5)
+                    fb = int(0.25 * (px[o00 + 2] * a00 + px[o10 + 2] * a10 + px[o01 + 2] * a01 + px[o11 + 2] * a11) + bg_b * ia + 0.5)
+                    out[do] = 255 if fb > 255 else fb
+                    out[do + 1] = 255 if fg > 255 else fg
+                    out[do + 2] = 255 if fr > 255 else fr
+                else:
+                    out[do] = int(bg_b)
+                    out[do + 1] = int(bg_g)
+                    out[do + 2] = int(bg_r)
+                out[do + 3] = 255
+                do += 4
+        return bytes(out)
+    xs = []
+    for dx in range(dw):
+        sx = (dx + 0.5) * sw / dw - 0.5
+        x0 = max(0, min(sw - 1, int(sx)))
+        x1 = min(sw - 1, x0 + 1)
+        fx = max(0.0, min(1.0, sx - x0))
+        xs.append((x0 * 4, x1 * 4, 1.0 - fx, fx))
+    stride = sw * 4
+    do = 0
+    for dy in range(dh):
+        t = dy / max(1, dh - 1)
+        bg_r = 28.0 + 14.0 * t
+        bg_g = 34.0 + 16.0 * t
+        bg_b = 48.0 + 20.0 * t
+        sy = (dy + 0.5) * sh / dh - 0.5
+        y0 = max(0, min(sh - 1, int(sy)))
+        y1 = min(sh - 1, y0 + 1)
+        fy = max(0.0, min(1.0, sy - y0))
+        iy = 1.0 - fy
+        r0, r1 = y0 * stride, y1 * stride
+        for xo0, xo1, ix, fx in xs:
+            w00, w10, w01, w11 = ix * iy, fx * iy, ix * fy, fx * fy
+            o00, o10, o01, o11 = r0 + xo0, r0 + xo1, r1 + xo0, r1 + xo1
+            a00, a10 = px[o00 + 3] * inv255, px[o10 + 3] * inv255
+            a01, a11 = px[o01 + 3] * inv255, px[o11 + 3] * inv255
+            a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
+            if a > 0.001:
+                aw00, aw10, aw01, aw11 = a00 * w00, a10 * w10, a01 * w01, a11 * w11
+                ia = 1.0 - a
+                fr = int(px[o00] * aw00 + px[o10] * aw10 + px[o01] * aw01 + px[o11] * aw11 + bg_r * ia + 0.5)
+                fg = int(px[o00 + 1] * aw00 + px[o10 + 1] * aw10 + px[o01 + 1] * aw01 + px[o11 + 1] * aw11 + bg_g * ia + 0.5)
+                fb = int(px[o00 + 2] * aw00 + px[o10 + 2] * aw10 + px[o01 + 2] * aw01 + px[o11 + 2] * aw11 + bg_b * ia + 0.5)
+                out[do] = 255 if fb > 255 else fb
+                out[do + 1] = 255 if fg > 255 else fg
+                out[do + 2] = 255 if fr > 255 else fr
+            else:
+                out[do] = int(bg_b)
+                out[do + 1] = int(bg_g)
+                out[do + 2] = int(bg_r)
+            out[do + 3] = 255
+            do += 4
+    return bytes(out)
 
 
 def load_dat_portrait(pac_path, job, size=(PORTRAIT.w, PORTRAIT.h)):

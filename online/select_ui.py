@@ -35,6 +35,8 @@ def cost(values):
 def portrait(job):
     path=Path('work/lan60/portraits')/f'{job}.bgra'
     if path.exists():return path.read_bytes()
+    custom=party.load_custom_portrait(job,(party.PORTRAIT.w,party.PORTRAIT.h))
+    if custom:return custom
     if data.is_secret(job):
         for cand in (Path('work/game/DATA/DATA01.PAC'), Path.home()/'Downloads/RAGNAROK BATTLE OFFLINE/DATA/DATA01.PAC'):
             if cand.is_file():

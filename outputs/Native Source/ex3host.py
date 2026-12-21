@@ -4110,6 +4110,12 @@ if __name__=='__main__':
  def ensure_sheet_portrait(job_id):
   if job_id in _sheet_big_cache:return True
   try:
+   cs=ex3ui.party.load_custom_portrait(job_id,(130,128))
+   cb=ex3ui.party.load_custom_portrait(job_id,(260,256))
+   if cs and cb:
+    _sheet_small_cache[job_id]=cs
+    _sheet_big_cache[job_id]=cb
+    return True
    if job_id in ex3ui.data.SECRET_JOBS:
     pac=_game_dir/"DATA"/"DATA01.PAC"
     s=ex3ui.party.load_dat_portrait(pac,job_id,(130,128))
