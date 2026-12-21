@@ -193,7 +193,7 @@ static void push_frame_capture(const void *pixels, int scale) {
     ensure_cap();
     double t = now_sec();
     int cur_scale = g_cap_scale[g_cap_idx];
-    if (scale == cur_scale && g_cap_serial > 0 && (t - g_cap_last_t) < 0.014) return;
+    if (scale == cur_scale && g_cap_serial > 0 && (t - g_cap_last_t) < 0.0155) return;
     int next = 1 - g_cap_idx;
     size_t bytes = (size_t)BASE_PIXELS * (size_t)scale * (size_t)scale * 4u;
     memcpy(g_cap_buf[next], pixels, bytes);

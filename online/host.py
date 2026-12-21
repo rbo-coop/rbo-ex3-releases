@@ -420,9 +420,9 @@ else:
         try:os.chmod('work/lan60/session.log',0o600)
         except OSError:pass
         sys.stdout=log
-# Stabilize the presentation time of inexpensive frames without deferring
-# input polling or dropping either game update when a frame is expensive.
-if os.getenv('LAN_PHASE','1')=='1' and os.name!='nt':
+# Optional presentation pacing (disabled by default so captured frames are
+# pushed immediately to guests without adding 5-10.5 ms of pre-present sleep).
+if os.getenv('LAN_PHASE','0')=='1' and os.name!='nt':
     edit('       window.presentSized(buf,scale)', """       until=deadline+(.0052 if fps120 else .0105)-time.monotonic()
        if n and until>0:time.sleep(until)
        window.presentSized(buf,scale)""")

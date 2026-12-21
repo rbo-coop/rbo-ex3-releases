@@ -3,7 +3,7 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;background:#10131f;color:#f6efde;font:16px system-ui;max-width:1600px;text-align:center}
 header,footer{padding:14px}header{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
-#fps{width:130px;height:20px;contain:strict;will-change:transform}video,#remote{contain:layout paint;will-change:transform;display:block;width:min(100%,106.6667vh);height:auto;aspect-ratio:4/3;margin:auto;object-fit:contain;background:#080812}
+#fps{width:175px;height:20px;contain:strict;will-change:transform}video,#remote{contain:layout paint;will-change:transform;display:block;width:min(100%,106.6667vh);height:auto;aspect-ratio:4/3;margin:auto;object-fit:contain;background:#080812}
 button,input,select{border:1px solid #50546a;border-radius:8px;color:inherit;background:#24283d;font:inherit;padding:11px 15px}
 button{cursor:pointer}button:disabled{opacity:.6}button:hover{border-color:#ffd18c}
 #join{background:#ffd18c;color:#211d26;font-weight:700;min-width:110px}
@@ -106,7 +106,7 @@ body:not(.connected) #touchPad,body.touch-off #touchPad{display:none!important}
 </style>
 <header><strong id="seat">EX3 · Multiplayer</strong><span id="status" role="status">Loading controls…</span><span id="save"></span></header>
 <div id="hudLeft" hidden><span class="hudPill"><strong id="hudSeat">P2</strong><span id="hudStatus">Waiting</span></span><button id="unmutePill" type="button" hidden style="background:#d99536;color:#1b120a;font-weight:700">🔇 Click for Sound</button><button id="checkStatus" hidden>Check Status</button></div>
-<div id="hudRight" hidden><span class="hudPill" style="padding:3px 6px"><canvas id="fps" width="260" height="40" aria-label="Displayed frames per second and ping"></canvas></span><button id="menuBtn" type="button" title="Game menu">⚙</button></div>
+<div id="hudRight" hidden><span class="hudPill" style="padding:3px 6px"><canvas id="fps" width="350" height="40" aria-label="Displayed frames per second and ping"></canvas></span><button id="menuBtn" type="button" title="Game menu">⚙</button></div>
 <div id="gameMenu" hidden><button id="quality" type="button">Quality: HD</button><button id="latency" type="button">Buffer: Low lag</button><button id="keysBtn" type="button">Controls (Keys)</button><button id="touchToggle" type="button">Touch Pad: Auto</button><button id="edgeRunToggle" type="button">Drag to Run: On</button><button id="downloadSave" type="button" hidden>Download Save (.sv4)</button><button id="sound" type="button">Sound on</button><button id="fullscreen" type="button">Fullscreen</button><span id="actions"></span></div>
 <section id="setup"><h1>Choose your character</h1>
 <div id="invite" hidden><label for="secret">Room code on the Mac</label><input id="secret" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="000 000"></div>
@@ -193,4 +193,4 @@ for(const b of document.querySelectorAll('#touchActs .tb')){
   for(const ev of ['pointerup','pointercancel']){b.addEventListener(ev,e=>{b.classList.remove('on');if(btnBits.delete(e.pointerId))emit();});}
 }})();
 </script>
-<script type="module" src="./join.mjs?v=19"></script></html>
+<script type="module" src="./join.mjs?v=20"></script></html>

@@ -8,21 +8,22 @@ const label=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
 const show=text=>{label(el('status'),text);if(el('hudStatus'))label(el('hudStatus'),text);};
 // Updating this readout should never reflow the header or video.
 const meter=rate.getContext('2d');
-let lastRate='',lastFps='',lastRtt=null,transportMode='';
+let lastRate='',lastFps='',lastRtt=null,lastBufMs=null,prevRtcStats=null,transportMode='';
 function displayRate(text){
   if(text===lastRate)return;
   lastRate=text;
-  meter.clearRect(0,0,260,40);
-  meter.fillStyle='#9ae1c6';meter.font='24px system-ui';
+  meter.clearRect(0,0,350,40);
+  meter.fillStyle='#9ae1c6';meter.font='22px system-ui';
   meter.textAlign='center';meter.textBaseline='middle';
-  meter.fillText(text,130,20);
+  meter.fillText(text,175,20);
 }
 function refreshMeter(){
   if(!pc){displayRate('');return;}
   const parts=[];
   if(lastFps)parts.push(lastFps);
   if(lastRtt!==null)parts.push(lastRtt+' ms');
-  if(transportMode)parts.push(transportMode);
+  if(lastBufMs!==null)parts.push(lastBufMs+'ms buf');
+  else if(transportMode)parts.push(transportMode);
   displayRate(parts.join(' · '));
 }
 const BASE=location.pathname.replace(/\/+$/,'');
@@ -316,7 +317,7 @@ function teardown(leave=false){
   if(leave)send('leave');
   const old=pc;pc=control=input=null;old?.close();
   video.srcObject=null;if(audioEl){audioEl.pause();audioEl.srcObject=null;}audioBlocked=false;syncAudioUi();
-  epoch=previous=null;lastFps='';lastRtt=null;transportMode='';displayRate('');
+  epoch=previous=null;lastFps='';lastRtt=null;lastBufMs=null;prevRtcStats=null;transportMode='';displayRate('');
 }
 function finish(message){
   ++sequence;forceWs=false;
@@ -413,16 +414,30 @@ function state(c,peer){
     }else show(focused()?'Waiting · '+phase:'Click here to resume');
   };
 }
+let _wsCodec=null;
+async function preferredWsCodec(){
+  if(_wsCodec)return _wsCodec;
+  if(window.VideoDecoder&&typeof VideoDecoder.isConfigSupported==='function'){
+    try{
+      const r=await VideoDecoder.isConfigSupported({codec:'avc1.42E02A',optimizeForLatency:true});
+      if(r?.supported){_wsCodec='h264';return _wsCodec;}
+    }catch{}
+  }
+  _wsCodec='vp8';
+  return _wsCodec;
+}
 async function connect(){
   const id=++sequence;
   const tryWebRtc=!online||!forceWs;
+  const wsCodec=await preferredWsCodec();
+  if(id!==sequence)return;
   timeout=setTimeout(()=>{
     if(id!==sequence)return;
     if(online&&tryWebRtc){forceWs=true;teardown();show('Switching to relay…');connect();return;}
     recover(id);
   },online?(tryWebRtc?7000:40000):16000);
   try{
-    const offer=await (await post('/offer',JSON.stringify({...profile,resume:session,transport:tryWebRtc?'webrtc':'ws'}))).json();
+    const offer=await (await post('/offer',JSON.stringify({...profile,resume:session,transport:tryWebRtc?'webrtc':'ws',codec:wsCodec}))).json();
     if(id!==sequence)return;
     delete profile.save_b64;
     uploadedSaveB64=null;
@@ -442,7 +457,7 @@ async function connect(){
         clearTimeout(timeout);attempt=0;layout(true);focus();
         if(wantSd)send('qual:sd');
         syncAudioUi();
-      },()=>recover(id),()=>smoothBuf);
+      },()=>recover(id),()=>smoothBuf,wsCodec);
       state(peer,peer);
       return;
     }
@@ -589,6 +604,22 @@ setInterval(()=>{
   const q=video.getVideoPlaybackQuality(),now=performance.now(),frames=q.totalVideoFrames-q.droppedVideoFrames;
   if(previous&&frames>=previous.frames){lastFps=Math.round((frames-previous.frames)*1000/(now-previous.now))+' fps';refreshMeter();}
   previous={now,frames};
+  if(typeof pc.getStats==='function'){
+    const cur=pc;
+    cur.getStats().then(stats=>{
+      if(cur!==pc)return;
+      for(const s of stats.values()){
+        if(s.type==='inbound-rtp'&&s.kind==='video'&&typeof s.jitterBufferDelay==='number'&&typeof s.jitterBufferEmittedCount==='number'){
+          if(prevRtcStats&&s.jitterBufferEmittedCount>prevRtcStats.jbc){
+            const ms=Math.round(((s.jitterBufferDelay-prevRtcStats.jbd)/(s.jitterBufferEmittedCount-prevRtcStats.jbc))*1000);
+            if(ms>=0&&ms<5000){lastBufMs=ms;refreshMeter();}
+          }
+          prevRtcStats={jbd:s.jitterBufferDelay,jbc:s.jitterBufferEmittedCount};
+          break;
+        }
+      }
+    }).catch(()=>{});
+  }
 },2000);
 
 // Native EX3 scenes come from this host. No save files leave the Mac.

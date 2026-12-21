@@ -17,7 +17,7 @@ static void pushImage(const uint32_t *src,int scale){
  // Throttle host 120 FPS capture to 60 FPS for online WebRTC/VP8 streaming,
  // while always forwarding resolution switches immediately.
  uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
- if(scale==lastPushScale && lastPushNS && now-lastPushNS<14000000ULL)return;
+ if(scale==lastPushScale && lastPushNS && now-lastPushNS<15500000ULL)return;
  if(pthread_mutex_trylock(&imageLock))return;
  lastPushNS=now;
  lastPushScale=scale;

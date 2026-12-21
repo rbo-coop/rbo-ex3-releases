@@ -12,9 +12,10 @@ class Video:
         self.serial=0
         self.last_scale=1
         self.origin=None
-        self.pts=-1500
+        self.pts=-1
         self.skipped=self.idle=0
         self.encoders={}
+        self._h264_ok=None
         self.sources=None
         self.worker=None
         self.stop_pump=None
@@ -29,22 +30,28 @@ class Video:
             self.force_sd=enabled
             self.key=True
 
+    def has_h264(self):
+        if self._h264_ok is None:
+            enc=self._open_h264(640,480)
+            self._h264_ok=enc is not None
+        return self._h264_ok
+
     def _open_h264(self,w,h):
         br=6000000 if w==1280 else 2500000
+        vbv=f'vbv-maxrate={br//1000}:vbv-bufsize={br//6000}'
+        x264_opts={
+            'preset':'ultrafast','tune':'zerolatency','profile':'baseline','threads':'2',
+            'x264-params':f'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0:repeat-headers=1:{vbv}',
+        }
+        cands=[('libx264',x264_opts)]
         if sys.platform=='win32':
-            cands=[
-                ('h264_nvenc',{'preset':'p1','tune':'ull','zerolatency':'1'}),
-                ('h264_qsv',{'preset':'veryfast'}),
-                ('h264_amf',{'usage':'ultralowlatency'}),
-                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'}),
-            ]
+            cands.extend([
+                ('h264_nvenc',{'preset':'p1','tune':'ull','zerolatency':'1','profile':'baseline'}),
+                ('h264_qsv',{'preset':'veryfast','profile':'baseline'}),
+                ('h264_amf',{'usage':'ultralowlatency','profile':'constrained_baseline'}),
+            ])
         elif sys.platform=='darwin':
-            cands=[
-                ('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'}),
-                ('h264_videotoolbox',{'realtime':'1','prio_speed':'1'}),
-            ]
-        else:
-            cands=[('libx264',{'preset':'ultrafast','tune':'zerolatency','threads':'2','x264-params':'sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0'})]
+            cands.append(('h264_videotoolbox',{'realtime':'1','prio_speed':'1','profile':'baseline'}))
         for name,opts in cands:
             try:
                 enc=av.CodecContext.create(name,'w')
@@ -69,11 +76,11 @@ class Video:
         enc.time_base=Fraction(1,90000)
         enc.framerate=Fraction(60,1)
         enc.pix_fmt='yuv420p'
-        enc.bit_rate=5000000 if w==1280 else 2000000
-        enc.thread_count=2 if w==1280 else 1
-        enc.gop_size=180 if w==1280 else 90
-        enc.options={'deadline':'realtime','cpu-used':'-16' if w==1280 else '-12','lag-in-frames':'0',
-                     'auto-alt-ref':'0','noise-sensitivity':'0'}
+        enc.bit_rate=4000000 if w==1280 else 2000000
+        enc.thread_count=4 if w==1280 else 2
+        enc.gop_size=120 if w==1280 else 90
+        enc.options={'deadline':'realtime','cpu-used':'16' if w==1280 else '12','lag-in-frames':'0',
+                     'auto-alt-ref':'0','noise-sensitivity':'0','max-intra-rate':'300','error-resilient':'1'}
         enc.open()
         return enc
 
@@ -125,11 +132,10 @@ class Video:
             self.idle+=int(serial==self.serial)
         self.serial=serial
         frame=f.reformat(format='yuv420p')
-        # Keep regular 1500-tick spacing through small scheduling variations.
-        # Re-align to wall time on long loads, pause or sustained slowdown.
+        # Stamp true monotonic wall-clock PTS so RTP timestamps never drift
+        # ahead of real time and inflate the browser's WebRTC jitter buffer.
         elapsed=round((now-self.origin)*90000)
-        self.pts+=1500
-        if elapsed-self.pts>2700:self.pts=elapsed
+        self.pts=max(self.pts+1,elapsed)
         frame.time_base,frame.pts=Fraction(1,90000),self.pts
         codecs={v.codec for v in list(self.views)} or {'vp8'}
         return self.encode(frame,key,codecs)
@@ -185,12 +191,13 @@ class View(MediaStreamTrack):
         super().__init__()
         self.video=video
         self.codec='h264' if codec=='h264' else 'vp8'
+        self.sender=None
         self.frames=asyncio.Queue(maxsize=2)
         self.needs_key=True
 
     def push(self,packet):
         if self.frames.full():
-            # VP8 deltas depend on previous frames. Resume from a fresh key.
+            # Inter-frame deltas depend on previous frames. Resume from a fresh key.
             while not self.frames.empty():self.frames.get_nowait()
             self.needs_key=True
         if self.needs_key and not packet.is_keyframe:
@@ -202,6 +209,19 @@ class View(MediaStreamTrack):
     async def recv(self):
         if self.readyState!='live':raise MediaStreamError
         hub=self.video
+        if self.sender is not None:
+            sc=getattr(self.sender,'_RTCRtpSender__codec',None)
+            if sc is not None:
+                want='h264' if 'h264' in sc.mimeType.lower() else 'vp8'
+                if want!=self.codec:
+                    self.codec=want
+                    self.needs_key=True
+                    hub.key=True
+                    while not self.frames.empty():self.frames.get_nowait()
+            if getattr(self.sender,'_RTCRtpSender__force_keyframe',False):
+                try:self.sender._RTCRtpSender__force_keyframe=False
+                except Exception:pass
+                hub.key=True
         if self not in hub.views:
             hub.views.add(self)
             hub.key=True

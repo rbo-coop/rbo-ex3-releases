@@ -9,8 +9,50 @@ import av
 from online.protocol.pad import GuestPad
 from online.players import Choice
 from online.video import Video
-from aiortc import RTCRtpSender
+from aiortc import RTCRtpSender, RTCRtpHeaderExtensionParameters
 from aiortc.contrib.media import MediaRelay
+
+_PLAYOUT_DELAY_URI = 'http://www.webrtc.org/experiments/rtp-hdrext/playout-delay'
+
+def _install_playout_delay_ext():
+    """Advertise and stamp WebRTC playout-delay (min=0ms, max=0ms) on video RTP packets.
+
+    Tells Chrome/Edge/Safari VCMTiming to disable adaptive jitter buffering and
+    A/V lip-sync video holdback so every decoded frame renders immediately.
+    """
+    try:
+        from aiortc import codecs as acodecs, rtp
+        if getattr(rtp.HeaderExtensionsMap, '_ex3_playout_delay', False):
+            return
+        v_exts = acodecs.HEADER_EXTENSIONS.get('video')
+        if isinstance(v_exts, list) and not any(e.uri == _PLAYOUT_DELAY_URI for e in v_exts):
+            used = {e.id for e in v_exts}
+            ext_id = next((i for i in range(4, 15) if i not in used), None)
+            if ext_id is not None:
+                v_exts.append(RTCRtpHeaderExtensionParameters(id=ext_id, uri=_PLAYOUT_DELAY_URI))
+        orig_cfg = rtp.HeaderExtensionsMap.configure
+        orig_set = rtp.HeaderExtensionsMap.set
+        def _cfg(self, parameters):
+            orig_cfg(self, parameters)
+            self._playout_delay_id = None
+            for ext in parameters.headerExtensions:
+                if ext.uri == _PLAYOUT_DELAY_URI:
+                    self._playout_delay_id = ext.id
+        def _set(self, values):
+            prof, val = orig_set(self, values)
+            pd_id = getattr(self, '_playout_delay_id', None)
+            if pd_id:
+                exts = list(rtp.unpack_header_extensions(prof, val)) if val else []
+                exts.append((pd_id, b'\x00\x00\x00'))
+                return rtp.pack_header_extensions(exts)
+            return prof, val
+        rtp.HeaderExtensionsMap.configure = _cfg
+        rtp.HeaderExtensionsMap.set = _set
+        rtp.HeaderExtensionsMap._ex3_playout_delay = True
+    except Exception as e:
+        print('WebRTC playout-delay ext setup skipped:', e, flush=True)
+
+_install_playout_delay_ext()
 
 class Audio(MediaStreamTrack):
     kind='audio'
@@ -295,10 +337,17 @@ class Seat:
         asyncio.create_task(self.expire(pc))
         for kind in ('video','audio'):
             track=self.room.video.subscribe() if kind=='video' else self.room.audio()
-            sender=pc.addTransceiver(track,direction='sendonly')
+            transceiver=pc.addTransceiver(track,direction='sendonly')
             if kind=='video':
-                sender.setCodecPreferences([c for c in RTCRtpSender.getCapabilities(kind).codecs
-                                            if c.mimeType.lower() in ('video/vp8','video/rtx')])
+                track.sender=transceiver.sender
+                caps=RTCRtpSender.getCapabilities(kind).codecs
+                h264_caps=[]
+                if self.room.video.has_h264():
+                    h264_caps=[c for c in caps if c.mimeType.lower()=='video/h264' and c.parameters.get('packetization-mode')=='1']
+                    h264_caps.sort(key=lambda c: 0 if c.parameters.get('profile-level-id','').lower()=='42e01f' else 1)
+                vp8_caps=[c for c in caps if c.mimeType.lower()=='video/vp8']
+                rtx_caps=[c for c in caps if c.mimeType.lower()=='video/rtx']
+                transceiver.setCodecPreferences(h264_caps+vp8_caps+rtx_caps)
         ch=pc.createDataChannel('control')
         inp=pc.createDataChannel('input',ordered=False,maxRetransmits=0)
         @pc.on('connectionstatechange')
