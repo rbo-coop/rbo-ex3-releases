@@ -1376,6 +1376,9 @@ if __name__=='__main__':
    # EX3 ticks tavern actors & Stage00.fob at 120 Hz (Timer 0 = 120, Timer 1 = 60 render).
    if read(0x22e84ec+0x974)[0]:
     _sync_tavern_secret_sprites()
+    # Never let menu navigation inputs (Up/Down/Left/Right) leak into tavern actor combat AI.
+    for _slot in range(3):
+     put(gate+0x8014+16*_slot,0);put(gate+0x8050+4*_slot,0)
     for _ in range(ticks):
      call(0x444640)
      call(0x43bfb0)
@@ -1394,7 +1397,7 @@ if __name__=='__main__':
     # The class card waits here. Advance the tavern at native 120Hz (2 ticks per 60Hz frame).
     if read(0x22e84ec+0x974)[0]:
      tick_tavern_actors(2)
-     _present_lobby(render(True))
+     _present_lobby(render(True,menu=(ui_style!='modern')))
     now=time.monotonic()
     deadline=max(deadline+1/60,now)
     if deadline>now:time.sleep(deadline-now)
@@ -1922,18 +1925,31 @@ if __name__=='__main__':
    if gj in ex3ui.data.JOBS:out[i+1]=gj
   return out
 
+ _tavern_preview_x={}
  def _clamp_tavern_secret_poses():
   ujs=_tavern_ui_jobs()
-  if not any(j in ex3ui.data.SECRET_JOBS for j in ujs):return
+  if not any(j in ex3ui.data.SECRET_JOBS for j in ujs):
+   if _tavern_preview_x:_tavern_preview_x.clear()
+   return
+  in_preview=(read(0x4a5974)[0]==2)
+  if not in_preview and _tavern_preview_x:
+   _tavern_preview_x.clear()
+  def _pin_actor(a,cid):
+   put(a+0x34,cid)
+   if u.mem_read(a+0x60,1)[0]!=0:
+    u.mem_write(a+0x60,bytes([0,0]));put(a+0x6c,0)
+   put(a+0xa0,0);put(a+0xa4,0)
+   if in_preview:
+    if a not in _tavern_preview_x:
+     _tavern_preview_x[a]=read(a+0x98)[0]
+    else:
+     put(a+0x98,_tavern_preview_x[a])
   ps=read(0xadff5c,3)
   for s in range(3):
    j=ujs[s]
    p=ps[s]
    if j not in ex3ui.data.SECRET_JOBS or not p:continue
-   cid=ex3ui.data.chara_id(j)
-   put(p+0x34,cid)
-   if u.mem_read(p+0x60,1)[0]>=200:
-    u.mem_write(p+0x60,bytes([0,0]));put(p+0x6c,0)
+   _pin_actor(p,ex3ui.data.chara_id(j))
   slot_map={0x22ebda0+s*0x734c:ex3ui.data.chara_id(j) for s,j in enumerate(ujs) if j in ex3ui.data.SECRET_JOBS}
   ep=read(0x22e84ec+0x974)[0]
   seen=set()
@@ -1941,9 +1957,7 @@ if __name__=='__main__':
    seen.add(ep)
    cid=slot_map.get(read(ep+0x808)[0])
    if cid is not None:
-    put(ep+0x34,cid)
-    if u.mem_read(ep+0x60,1)[0]>=200:
-     u.mem_write(ep+0x60,bytes([0,0]));put(ep+0x6c,0)
+    _pin_actor(ep,cid)
    ep=read(ep+4)[0]
 
  def _sync_tavern_secret_sprites():
@@ -3787,7 +3801,7 @@ if __name__=='__main__':
   # The lobby script starts a fade. The original steps it once a frame.
   call(0x472df0)
   if read(0x22e84ec+0x974)[0]:call(0x444640)
-  if t==140:png(render(True),work/'title10.png')
+  if t==140 and not interactive:png(render(True),work/'title10.png')
   # Playing has to keep drawing this fade. A long stretch with no window
   # update is what gets the app force-quit.
   if interactive and t%4==0:
@@ -3796,7 +3810,7 @@ if __name__=='__main__':
   put(gate+0x8010,16 if t in (145,175) else 0);put(gate+0x8050,read(gate+0x8010)[0])
   assert call(0x40b380)==1
  assert read(0x4a5974)[0]==2
- png(render(True),work/"title11.png")
+ if not interactive:png(render(True),work/"title11.png")
  pad=read(0x4a2920)[0]
  for t in range(100):
   put(gate+0x8050,16 if t==1 else 0)
@@ -3804,7 +3818,7 @@ if __name__=='__main__':
   if t==1:print("input",call(0x469610,pad))
   assert call(0x40b380)==1
  print("player",read(0x4a2964),read(0x25109c8))
- png(render(True),work/"title12.png")
+ if not interactive:png(render(True),work/"title12.png")
  def step(key):
   put(gate+0x8014,key);put(gate+0x8050,key);call(0x40b450);assert call(0x40b380)==1
  def tap(key):
@@ -4080,7 +4094,7 @@ if __name__=='__main__':
      if pressed&16:return
      if pressed&3 in (1,2):tap(pressed&3)
      tick_tavern_actors(2)
-     _present_lobby(render(True))
+     _present_lobby(render(True,menu=(ui_style!='modern')))
     previous=key
     now=time.monotonic()
     deadline=max(deadline+1/60,now)
@@ -4137,14 +4151,17 @@ if __name__=='__main__':
   put(gate+0x8014,key);put(gate+0x8050,key);call(0x40b450)
   res=call(0x40b380)
   if res==1:
+   for _slot in range(3):
+    put(gate+0x8014+16*_slot,0);put(gate+0x8050+4*_slot,0)
    call(0x43bfc0)
    call(0x43bfe0)
+   _clamp_tavern_secret_poses()
   return res
  def show_page(text):
   window.caption(text)
   if interactive:tick_tavern_actors(2)
   elif read(0x22e84ec+0x974)[0]:call(0x43bfc0)
-  if ui_style=='modern' and read(0x4a5974)[0] in (2,3,4) and field(0x44)[0]>=4:
+  if ui_style=='modern':
    if read(0x4a5974)[0]==4 and read(0x4a63ec)[0]!=0 and read(0x4a63e8)[0] in (4,6) and '_get_tavern_scene' in globals():
     present_scene(render(True,menu=False),_get_tavern_scene())
    else:
@@ -4312,10 +4329,6 @@ if __name__=='__main__':
                     6:b"Skills (Original UI)   |   Up/Down skill   |   Left/Right edit   |   V Moves   |   C Modern UI",
                     7:b"Confirm (Original UI)   |   Z creates character   |   X back   |   C Modern UI"}[state])
     _present_lobby(render(True))
-   elif state==4 and not window.typingName():
-    typed=typed_name()
-    window.caption(f"Name entry   |   {typed or 'Name'}   |   Arrows move   |   Z adds   |   X deletes   |   Tab to type".encode())
-    _present_lobby(render(True))
    else:
     window.caption(b"Move guide   |   V or X to return" if guide_open else {4:b"Name entry   |   Type a name   |   Return accepts   |   Esc back to party setup",
                     5:b"Status tree   |   Left/Right stat   |   Up raises   |   Down lowers   |   Z skill tree   |   C Original UI",
@@ -4346,28 +4359,57 @@ if __name__=='__main__':
   _sync_tavern_secret_sprites()
   print('character created',hex(actor))
   show_page(b"Opening the lobby...")
-  for _ in range(110):
-   step(0);step(0);tick_tavern_actors(2);_present_lobby(render(True,menu=(ui_style!='modern')));pace()
-   if _%2==0 and window.pollKeys()<0:raise SystemExit
-  assert read(0x4a5e78)[0]==2 and field(0x44)[0]==8 and field(0x100c)[0]==0
-  step(0)
-  assert read(0x4a5974)[0]==3
-  for n in range(90):
-   for _ in range(2):
+  if ui_style=='modern':
+   # Fast-advance EX3's hidden creation->lobby slide-in so Modern Tavern UI appears cleanly without delay.
+   for _ in range(110):
+    step(0);step(0);tick_tavern_actors(2)
+    if _%16==0:
+     _present_lobby(render(True,menu=False))
+     if window.pollKeys()<0:raise SystemExit
+   assert read(0x4a5e78)[0]==2 and field(0x44)[0]==8 and field(0x100c)[0]==0
+   step(0)
+   assert read(0x4a5974)[0]==3
+   for n in range(90):
+    for _ in range(2):
+     if read(0x4a5974)[0]!=3:break
+     tick_tavern_actors(1);step(0)
+    if n%16==0:
+     _present_lobby(render(True,menu=False))
+     if window.pollKeys()<0:raise SystemExit
     if read(0x4a5974)[0]!=3:break
-    tick_tavern_actors(1);step(0)
-   _present_lobby(render(True,menu=(ui_style!='modern')));pace()
-   if n%2==0 and window.pollKeys()<0:raise SystemExit
-   if read(0x4a5974)[0]!=3:break
-  else:raise AssertionError('intro did not finish')
-  assert read(0x4a5974)[0]==4
-  for _ in range(400):
-   if read(0x4a63e8)[0]==4:break
-   assert frame()==1
-   if read(0x4a63e8)[0]!=4:assert frame()==1
-   _present_lobby(render(True,menu=(ui_style!='modern')));pace()
-   if _%2==0 and window.pollKeys()<0:raise SystemExit
-  else:raise AssertionError('menu did not reach the choice list')
+   else:raise AssertionError('intro did not finish')
+   assert read(0x4a5974)[0]==4
+   for _ in range(400):
+    if read(0x4a63e8)[0]==4:break
+    assert frame()==1
+    if read(0x4a63e8)[0]!=4:assert frame()==1
+    if _%16==0:
+     _present_lobby(render(True,menu=False))
+     if window.pollKeys()<0:raise SystemExit
+   else:raise AssertionError('menu did not reach the choice list')
+  else:
+   for _ in range(110):
+    step(0);step(0);tick_tavern_actors(2);_present_lobby(render(True,menu=True));pace()
+    if _%2==0 and window.pollKeys()<0:raise SystemExit
+   assert read(0x4a5e78)[0]==2 and field(0x44)[0]==8 and field(0x100c)[0]==0
+   step(0)
+   assert read(0x4a5974)[0]==3
+   for n in range(90):
+    for _ in range(2):
+     if read(0x4a5974)[0]!=3:break
+     tick_tavern_actors(1);step(0)
+    _present_lobby(render(True,menu=True));pace()
+    if n%2==0 and window.pollKeys()<0:raise SystemExit
+    if read(0x4a5974)[0]!=3:break
+   else:raise AssertionError('intro did not finish')
+   assert read(0x4a5974)[0]==4
+   for _ in range(400):
+    if read(0x4a63e8)[0]==4:break
+    assert frame()==1
+    if read(0x4a63e8)[0]!=4:assert frame()==1
+    _present_lobby(render(True,menu=True));pace()
+    if _%2==0 and window.pollKeys()<0:raise SystemExit
+   else:raise AssertionError('menu did not reach the choice list')
  else:
   pulse(16)
   assert name_bytes()[:2]==first and field(0x15c)[0]==1 and field(0x44)[0]==4
@@ -4505,7 +4547,7 @@ if __name__=='__main__':
    persist=False
    print("Save protected",e)
    window.caption(b"Cannot read save - Z to play without saving")
-   menu_key(render(True),16)
+   menu_key(render(True,menu=(ui_style!='modern')),16)
  if (persist and profile==work/"characters") or (interactive and os.getenv("EX3_RESUME_TEST")):
   ids=set()
   if use_slots:
@@ -4844,7 +4886,7 @@ if __name__=='__main__':
     if sound:
      for channel in (0x14,0x15):call(0x466ab0,sound+channel*0x20)
     _in_tm=(ui_style=='modern' and _in_tavern_menu())
-    _tavern_hide_menu[0]=(ui_style=='modern' and read(0x4a5974)[0]==4)
+    _tavern_hide_menu[0]=(ui_style=='modern')
     _use_vhd=_use_hd_lobby()
     _tavern_hd_render[0]=_use_vhd
     try:call(0x40f860)
