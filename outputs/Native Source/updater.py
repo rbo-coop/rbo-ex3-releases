@@ -171,7 +171,9 @@ def prompt_yes_no(title: str, message: str) -> bool:
     elif is_windows():
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms; "
-            f"$r = [System.Windows.Forms.MessageBox]::Show({_ps_quote(message)}, {_ps_quote(title)}, 'YesNo', 'Information'); "
+            "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'; "
+            f"$r = [System.Windows.Forms.MessageBox]::Show($f, {_ps_quote(message)}, {_ps_quote(title)}, 'YesNo', 'Information'); "
+            "$f.Dispose(); "
             "if ($r -eq 'Yes') { exit 0 } else { exit 1 }"
         )
         try:
@@ -179,6 +181,7 @@ def prompt_yes_no(title: str, message: str) -> bool:
                 ["powershell", "-NoProfile", "-Command", ps],
                 capture_output=True,
                 text=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             return res.returncode == 0
         except Exception:
@@ -204,9 +207,15 @@ def notify(title: str, message: str) -> None:
     elif is_windows():
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms; "
-            f"[void][System.Windows.Forms.MessageBox]::Show({_ps_quote(message)}, {_ps_quote(title)}, 'OK', 'Information')"
+            "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'; "
+            f"[void][System.Windows.Forms.MessageBox]::Show($f, {_ps_quote(message)}, {_ps_quote(title)}, 'OK', 'Information'); "
+            "$f.Dispose()"
         )
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 
 
 def safe_extract(archive: Path, dest: Path) -> list[str]:
@@ -255,13 +264,18 @@ def apply_posix(staging: Path, root: Path, new_version: str) -> None:
                 subprocess.run(["codesign", "--force", "--deep", "-s", "-", str(app)], capture_output=True)
 
 
-def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: str, relaunch: str | None) -> None:
-    helper = Path(tempfile.gettempdir()) / f"rbo-ex3-apply-{os.getpid()}.ps1"
-    my_pid = os.getpid()
-    parent_pid = os.getppid() if hasattr(os, "getppid") else 0
+def build_windows_apply_script(
+    work_dir: Path,
+    staging: Path,
+    root: Path,
+    new_version: str,
+    relaunch: str | None,
+    my_pid: int,
+    parent_pid: int,
+) -> str:
     ver = new_version.strip()
     relaunch_str = str(relaunch) if relaunch else ""
-    script = (
+    return (
         "$ErrorActionPreference = 'Continue'\r\n"
         f"$workDir = {_ps_quote(str(work_dir))}\r\n"
         f"$staging = {_ps_quote(str(staging))}\r\n"
@@ -270,9 +284,10 @@ def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: 
         f"$relaunch = {_ps_quote(relaunch_str)}\r\n"
         f"$waitPids = @({my_pid}, {parent_pid})\r\n"
         "$workSub = Join-Path $root 'work'\r\n"
-        "New-Item -ItemType Directory -Force -Path $workSub | Out-Null\r\n"
+        "[void][System.IO.Directory]::CreateDirectory($workSub)\r\n"
         "$logFile = Join-Path $workSub 'updater.log'\r\n"
-        "\"[updater] applying $newVer (waiting on PIDs $($waitPids -join ','))\" | Out-File -FilePath $logFile -Encoding utf8\r\n"
+        "function Write-UpdLog([string]$line) { try { [System.IO.File]::AppendAllText($logFile, \"$line`r`n\", (New-Object System.Text.UTF8Encoding($false))) } catch {} }\r\n"
+        "[System.IO.File]::WriteAllText($logFile, \"[updater] applying $newVer from '$staging' to '$root' (waiting on PIDs $($waitPids -join ','))`r`n\", (New-Object System.Text.UTF8Encoding($false)))\r\n"
         "for ($i = 0; $i -lt 40; $i++) {\r\n"
         "  $alive = $false\r\n"
         "  foreach ($p in $waitPids) {\r\n"
@@ -283,38 +298,92 @@ def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: 
         "  Start-Sleep -Milliseconds 500\r\n"
         "}\r\n"
         "Start-Sleep -Milliseconds 400\r\n"
-        "$rc = (Start-Process -FilePath 'robocopy.exe' -ArgumentList @($staging, $root, '/E', '/IS', '/IT', '/R:15', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NC', '/NS', '/NP') -NoNewWindow -Wait -PassThru).ExitCode\r\n"
-        "\"[updater] robocopy rc=$rc\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
-        "if ($rc -lt 8) {\r\n"
-        "  Set-Content -Path (Join-Path $root 'VERSION') -Value $newVer -Encoding ascii\r\n"
+        "Get-ChildItem -LiteralPath $root -Filter '*.updold' -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }\r\n"
+        "$stagingNorm = $staging.TrimEnd('\\', '/')\r\n"
+        "$failed = New-Object System.Collections.Generic.List[string]\r\n"
+        "$copied = 0\r\n"
+        "$files = Get-ChildItem -LiteralPath $staging -File -Recurse -Force\r\n"
+        "foreach ($f in $files) {\r\n"
+        "  $rel = $f.FullName.Substring($stagingNorm.Length).TrimStart('\\', '/')\r\n"
+        "  if ($rel -ieq 'VERSION') { continue }\r\n"
+        "  $dst = Join-Path $root $rel\r\n"
+        "  $dir = Split-Path -Parent $dst\r\n"
+        "  if ($dir -and -not (Test-Path -LiteralPath $dir)) {\r\n"
+        "    [void][System.IO.Directory]::CreateDirectory($dir)\r\n"
+        "  }\r\n"
+        "  $ok = $false\r\n"
+        "  $lastErr = ''\r\n"
+        "  for ($t = 1; $t -le 15; $t++) {\r\n"
+        "    try {\r\n"
+        "      [System.IO.File]::Copy($f.FullName, $dst, $true)\r\n"
+        "      $ok = $true\r\n"
+        "      break\r\n"
+        "    } catch {\r\n"
+        "      $lastErr = $_.Exception.Message\r\n"
+        "      if ($t -eq 4 -and (Test-Path -LiteralPath $dst)) {\r\n"
+        "        try {\r\n"
+        "          $old = \"$dst.updold\"\r\n"
+        "          if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }\r\n"
+        "          [System.IO.File]::Move($dst, $old)\r\n"
+        "          [System.IO.File]::Copy($f.FullName, $dst, $true)\r\n"
+        "          $ok = $true\r\n"
+        "          break\r\n"
+        "        } catch {\r\n"
+        "          $lastErr = $_.Exception.Message\r\n"
+        "        }\r\n"
+        "      }\r\n"
+        "      Start-Sleep -Milliseconds 350\r\n"
+        "    }\r\n"
+        "  }\r\n"
+        "  if ($ok) {\r\n"
+        "    $copied++\r\n"
+        "  } else {\r\n"
+        "    $failed.Add(\"$rel ($lastErr)\")\r\n"
+        "    Write-UpdLog \"[updater] FAILED $rel : $lastErr\"\r\n"
+        "  }\r\n"
+        "}\r\n"
+        "Write-UpdLog \"[updater] copied=$copied failed=$($failed.Count)\"\r\n"
+        "if ($failed.Count -eq 0 -and $copied -gt 0) {\r\n"
+        "  [System.IO.File]::WriteAllText((Join-Path $root 'VERSION'), \"$newVer`n\", (New-Object System.Text.UTF8Encoding($false)))\r\n"
+        "  Write-UpdLog \"[updater] wrote VERSION=$newVer\"\r\n"
+        "} else {\r\n"
+        "  try {\r\n"
+        "    Add-Type -AssemblyName System.Windows.Forms\r\n"
+        "    $firstErr = if ($failed.Count -gt 0) { $failed[0] } else { 'No files were copied.' }\r\n"
+        "    $msg = \"RBO EX3 could not finish updating to $newVer ($($failed.Count) file(s) blocked).`r`n`r`n$firstErr`r`n`r`nClose any other RBO EX3 windows and make sure the game folder is writable (see work\\updater.log).\"\r\n"
+        "    $form = New-Object System.Windows.Forms.Form; $form.TopMost = $true; $form.StartPosition = 'CenterScreen'\r\n"
+        "    [void][System.Windows.Forms.MessageBox]::Show($form, $msg, 'RBO EX3 — Update Failed', 'OK', 'Warning')\r\n"
+        "    $form.Dispose()\r\n"
+        "  } catch {}\r\n"
         "}\r\n"
         "Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue\r\n"
         "if ($relaunch -and (Test-Path -LiteralPath $relaunch)) {\r\n"
         "  $env:RBO_SKIP_UPDATE = '1'\r\n"
-        "  $launched = $false\r\n"
         "  for ($try = 1; $try -le 3; $try++) {\r\n"
         "    if (Get-Process -Name 'RBO EX3' -ErrorAction SilentlyContinue) {\r\n"
-        "      \"[updater] RBO EX3 already running; skipping duplicate launch\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
-        "      $launched = $true\r\n"
+        "      Write-UpdLog \"[updater] RBO EX3 already running; skipping duplicate launch\"\r\n"
         "      break\r\n"
         "    }\r\n"
         "    Start-Sleep -Milliseconds (500 * $try)\r\n"
         "    try {\r\n"
-        "      \"[updater] relaunch attempt $try : $relaunch\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "      Write-UpdLog \"[updater] relaunch attempt $try : $relaunch\"\r\n"
         "      Start-Process -FilePath $relaunch -WorkingDirectory $root -ErrorAction Stop\r\n"
-        "      \"[updater] relaunch started\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
-        "      $launched = $true\r\n"
+        "      Write-UpdLog \"[updater] relaunch started\"\r\n"
         "      break\r\n"
         "    } catch {\r\n"
-        "      \"[updater] relaunch attempt $try failed: $_\" | Out-File -FilePath $logFile -Append -Encoding utf8\r\n"
+        "      Write-UpdLog \"[updater] relaunch attempt $try failed: $_\"\r\n"
         "    }\r\n"
-        "  }\r\n"
-        "  if (-not $launched -and -not (Get-Process -Name 'RBO EX3' -ErrorAction SilentlyContinue)) {\r\n"
-        "    try { & explorer.exe $relaunch } catch {}\r\n"
         "  }\r\n"
         "}\r\n"
         "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
     )
+
+
+def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: str, relaunch: str | None) -> None:
+    helper = Path(tempfile.gettempdir()) / f"rbo-ex3-apply-{os.getpid()}.ps1"
+    my_pid = os.getpid()
+    parent_pid = os.getppid() if hasattr(os, "getppid") else 0
+    script = build_windows_apply_script(work_dir, staging, root, new_version, relaunch, my_pid, parent_pid)
     helper.write_text(script, encoding="utf-8-sig")
     cmd = [
         "powershell",
@@ -441,8 +510,12 @@ def run(args: argparse.Namespace) -> int:
         return 42
     except Exception as exc:
         print(f"[updater] Update failed: {exc}", flush=True)
-        if args.manual:
-            notify("Update Failed", f"Could not install update:\n{exc}")
+        try:
+            (root / "work").mkdir(parents=True, exist_ok=True)
+            (root / "work" / "updater.log").write_text(f"[updater] Update failed: {exc}\n", encoding="utf-8")
+        except Exception:
+            pass
+        notify("Update Failed", f"Could not install update:\n{exc}")
         return 0
     finally:
         if not keep_staging:
