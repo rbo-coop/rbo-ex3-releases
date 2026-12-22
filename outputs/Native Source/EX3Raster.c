@@ -8,13 +8,12 @@
 #include <stdint.h>
 #include <math.h>
 #include <string.h>
-static uint8_t div255[130178];
-static void prepare(void){
-    static int ready;
-    if(ready)return;
-    for(int i=0;i<130178;i++)div255[i]=i/255;
-    ready=1;
+// Exact floor(v / 255) for all v in 0..65535 (zero lookup-table L1 cache misses).
+static inline uint8_t d255(int v){
+    int t=v+1;
+    return (uint8_t)((t+(t>>8))>>8);
 }
+static inline void prepare(void){}
 // EX3 pretransformed, axis aligned texture quads in the title layers.
 typedef struct {float x,y,z,w; uint32_t color,spec;float u,v;} Vertex;
 static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int tw,int th,const Vertex *q,uint8_t *mask,float *zbuf);
@@ -66,9 +65,9 @@ EX3_EXPORT int drawQuad(uint8_t *dst,const uint8_t *tex,int tw,int th,const Vert
                     d[0]=s[2]; d[1]=s[1]; d[2]=s[0]; d[3]=255;
                 }else{
                     int ia=255-alpha;
-                    d[0]=div255[s[2]*alpha+d[0]*ia+127];
-                    d[1]=div255[s[1]*alpha+d[1]*ia+127];
-                    d[2]=div255[s[0]*alpha+d[2]*ia+127];
+                    d[0]=d255(s[2]*alpha+d[0]*ia+127);
+                    d[1]=d255(s[1]*alpha+d[1]*ia+127);
+                    d[2]=d255(s[0]*alpha+d[2]*ia+127);
                     d[3]=255;
                 }
             }
@@ -77,17 +76,17 @@ EX3_EXPORT int drawQuad(uint8_t *dst,const uint8_t *tex,int tw,int th,const Vert
                 int o=col[x];
                 if(o<0)continue;
                 const uint8_t *s=row+o;
-                int alpha=div255[s[3]*ca];
+                int alpha=d255(s[3]*ca);
                 if(!alpha)continue;
                 uint8_t *d=drow+4*x;
-                int s0=div255[s[2]*c0], s1=div255[s[1]*c1], s2=div255[s[0]*c2];
+                int s0=d255(s[2]*c0), s1=d255(s[1]*c1), s2=d255(s[0]*c2);
                 if(alpha==255){
                     d[0]=s0; d[1]=s1; d[2]=s2; d[3]=255;
                 }else{
                     int ia=255-alpha;
-                    d[0]=div255[s0*alpha+d[0]*ia+127];
-                    d[1]=div255[s1*alpha+d[1]*ia+127];
-                    d[2]=div255[s2*alpha+d[2]*ia+127];
+                    d[0]=d255(s0*alpha+d[0]*ia+127);
+                    d[1]=d255(s1*alpha+d[1]*ia+127);
+                    d[2]=d255(s2*alpha+d[2]*ia+127);
                     d[3]=255;
                 }
             }
@@ -179,8 +178,8 @@ static void clip(double k,double b,double *lo,double *hi){
 // stored value and uses saturating decrement on type 13 strips.
 // FUN_00413720. 2 is additive. 3 and 5 are src + dest*(1-src). 4 is the swap.
 static inline int mix(int blend,int dest,int val,int alpha){
-    int out=blend==2?dest+div255[val*alpha]:blend==4?dest+div255[val*(255-dest)+127]:
-        blend==3||blend==5?val+div255[dest*(255-val)+127]:div255[val*alpha+dest*(255-alpha)+127];
+    int out=blend==2?dest+d255(val*alpha):blend==4?dest+d255(val*(255-dest)+127):
+        blend==3||blend==5?val+d255(dest*(255-val)+127):d255(val*alpha+dest*(255-alpha)+127);
     return out>255?255:out;
 }
 static inline int stencil(int mode,uint8_t *cell){
@@ -268,16 +267,17 @@ static inline void sampleTex(const uint8_t *tex,int tw,int th,float u,float v,in
     }
 }
 static inline void commitPixel(uint8_t *d,const uint8_t *s,uint32_t color,int blend,int alpha){
+    int noRgbTint=((color&0x00ffffffu)==0x00ffffffu);
     if(blend==2){
         if(!alpha || !(s[0]|s[1]|s[2]))return;
-        if(color==UINT32_MAX){
-            int o0=d[0]+div255[s[0]*alpha]; d[0]=(uint8_t)(o0>255?255:o0);
-            int o1=d[1]+div255[s[1]*alpha]; d[1]=(uint8_t)(o1>255?255:o1);
-            int o2=d[2]+div255[s[2]*alpha]; d[2]=(uint8_t)(o2>255?255:o2);
+        if(noRgbTint){
+            int o0=d[0]+d255(s[0]*alpha); d[0]=(uint8_t)(o0>255?255:o0);
+            int o1=d[1]+d255(s[1]*alpha); d[1]=(uint8_t)(o1>255?255:o1);
+            int o2=d[2]+d255(s[2]*alpha); d[2]=(uint8_t)(o2>255?255:o2);
         }else{
-            int o0=d[0]+div255[div255[s[0]*(color&255)]*alpha]; d[0]=(uint8_t)(o0>255?255:o0);
-            int o1=d[1]+div255[div255[s[1]*((color>>8)&255)]*alpha]; d[1]=(uint8_t)(o1>255?255:o1);
-            int o2=d[2]+div255[div255[s[2]*((color>>16)&255)]*alpha]; d[2]=(uint8_t)(o2>255?255:o2);
+            int o0=d[0]+d255(d255(s[0]*(color&255))*alpha); d[0]=(uint8_t)(o0>255?255:o0);
+            int o1=d[1]+d255(d255(s[1]*((color>>8)&255))*alpha); d[1]=(uint8_t)(o1>255?255:o1);
+            int o2=d[2]+d255(d255(s[2]*((color>>16)&255))*alpha); d[2]=(uint8_t)(o2>255?255:o2);
         }
         d[3]=255;
         return;
@@ -285,22 +285,22 @@ static inline void commitPixel(uint8_t *d,const uint8_t *s,uint32_t color,int bl
     if(blend>=3 && blend<=5){
         if(!(s[0]|s[1]|s[2]))return;
         for(int j=0;j<3;j++){
-            int val=div255[s[j]*((color>>(8*j))&255)];
+            int val=noRgbTint?s[j]:d255(s[j]*((color>>(8*j))&255));
             d[j]=mix(blend,d[j],val,alpha);
         }
         d[3]=255;
         return;
     }
-    if(alpha==255 && color==UINT32_MAX){__builtin_memcpy(d,s,4);return;}
+    if(alpha==255 && noRgbTint){__builtin_memcpy(d,s,4);d[3]=255;return;}
     int ia=255-alpha;
-    if(color==UINT32_MAX){
-        d[0]=div255[s[0]*alpha+d[0]*ia+127];
-        d[1]=div255[s[1]*alpha+d[1]*ia+127];
-        d[2]=div255[s[2]*alpha+d[2]*ia+127];
+    if(noRgbTint){
+        d[0]=d255(s[0]*alpha+d[0]*ia+127);
+        d[1]=d255(s[1]*alpha+d[1]*ia+127);
+        d[2]=d255(s[2]*alpha+d[2]*ia+127);
     }else{
-        d[0]=div255[div255[s[0]*(color&255)]*alpha+d[0]*ia+127];
-        d[1]=div255[div255[s[1]*((color>>8)&255)]*alpha+d[1]*ia+127];
-        d[2]=div255[div255[s[2]*((color>>16)&255)]*alpha+d[2]*ia+127];
+        d[0]=d255(d255(s[0]*(color&255))*alpha+d[0]*ia+127);
+        d[1]=d255(d255(s[1]*((color>>8)&255))*alpha+d[1]*ia+127);
+        d[2]=d255(d255(s[2]*((color>>16)&255))*alpha+d[2]*ia+127);
     }
     d[3]=255;
 }
@@ -350,11 +350,11 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
         if(l>=r||top>=bot)return 0;
         // Fast path for 1x1 solid color quads (area wipes, dark fades, HUD backings, flashes).
         if(tw==1 && th==1 && !mode && !test && !zfunc){
-            int ca=div255[tex[3]*(a0.color>>24)];
+            int ca=d255(tex[3]*(a0.color>>24));
             if(blend==6 || (!ca && blend<=2))return 0;
-            int v0=div255[tex[0]*(a0.color&255)];
-            int v1=div255[tex[1]*((a0.color>>8)&255)];
-            int v2=div255[tex[2]*((a0.color>>16)&255)];
+            int v0=d255(tex[0]*(a0.color&255));
+            int v1=d255(tex[1]*((a0.color>>8)&255));
+            int v2=d255(tex[2]*((a0.color>>16)&255));
             if(blend>=2 && blend<=5 && !(v0|v1|v2))return 0;
             if(blend<2 && ca==255){
                 uint32_t px=(uint32_t)v0|((uint32_t)v1<<8)|((uint32_t)v2<<16)|0xff000000u;
@@ -369,16 +369,16 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                 for(int y=top;y<bot;y++){
                     uint8_t *d=dst+4*(width*y+l);
                     for(int x=l;x<r;x++,d+=4){
-                        d[0]=div255[p0+d[0]*ia];
-                        d[1]=div255[p1+d[1]*ia];
-                        d[2]=div255[p2+d[2]*ia];
+                        d[0]=d255(p0+d[0]*ia);
+                        d[1]=d255(p1+d[1]*ia);
+                        d[2]=d255(p2+d[2]*ia);
                         d[3]=255;
                     }
                 }
                 return (bot-top)*(r-l);
             }
             if(blend==2){
-                int a0v=div255[v0*ca], a1v=div255[v1*ca], a2v=div255[v2*ca];
+                int a0v=d255(v0*ca), a1v=d255(v1*ca), a2v=d255(v2*ca);
                 for(int y=top;y<bot;y++){
                     uint8_t *d=dst+4*(width*y+l);
                     for(int x=l;x<r;x++,d+=4){
@@ -396,6 +396,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
         uint32_t color=a0.color;
         int ca=color>>24, c0=color&255, c1=(color>>8)&255, c2=(color>>16)&255;
         int untinted=(color==UINT32_MAX);
+        int noRgbTint=((color&0x00ffffffu)==0x00ffffffu);
         if(samp){
             float invX=1.f/(end.x-a0.x), invY=1.f/(end.y-a0.y);
             float du=(end.u-a0.u)*invX, dv=(end.v-a0.v)*invY;
@@ -425,9 +426,9 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                             if(a==255){__builtin_memcpy(d,s,4);}
                             else{
                                 int ia=255-a;
-                                d[0]=div255[s[0]*a+d[0]*ia+127];
-                                d[1]=div255[s[1]*a+d[1]*ia+127];
-                                d[2]=div255[s[2]*a+d[2]*ia+127];
+                                d[0]=d255(s[0]*a+d[0]*ia+127);
+                                d[1]=d255(s[1]*a+d[1]*ia+127);
+                                d[2]=d255(s[2]*a+d[2]*ia+127);
                                 d[3]=255;
                             }
                             pixels++;
@@ -435,7 +436,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                     }else{
                         for(int x=l;x<r;x++){
                             const uint8_t *s=row+col[x];
-                            int alpha=div255[s[3]*ca];
+                            int alpha=d255(s[3]*ca);
                             if(test && alpha<ref)continue;
                             if(mode && mask && !stencil(mode,mask+width*(y-y0)+x))continue;
                             if(zfunc && zbuf && !ztest(zfunc,a0.z,zbuf+width*(y-y0)+x))continue;
@@ -475,19 +476,19 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         const uint8_t *s00=r0+o0,*s10=r0+o1,*s01=r1+o0,*s11=r1+o1;
                         if(!(s00[3]|s10[3]|s01[3]|s11[3]))continue;
                         int wx=cwx[x];
-                        int a0v=s00[3]+(((s10[3]-s00[3])*wx)>>8);
-                        int a1v=s01[3]+(((s11[3]-s01[3])*wx)>>8);
-                        int sa=a0v+(((a1v-a0v)*wy)>>8);
+                        int a0v=s00[3]+(((s10[3]-s00[3])*wx+128)>>8);
+                        int a1v=s01[3]+(((s11[3]-s01[3])*wx+128)>>8);
+                        int sa=a0v+(((a1v-a0v)*wy+128)>>8);
                         if(sa<=0)continue;
                         if(sa>255)sa=255;
-                        int alpha=untinted?sa:div255[sa*ca];
+                        int alpha=untinted?sa:d255(sa*ca);
                         if(!alpha)continue;
                         if(blend==2 && !(s00[0]|s10[0]|s01[0]|s11[0]|s00[1]|s10[1]|s01[1]|s11[1]|s00[2]|s10[2]|s01[2]|s11[2]))continue;
                         uint8_t filtered[4];
                         for(int c=0;c<3;c++){
-                            int topv=s00[c]+(((s10[c]-s00[c])*wx)>>8);
-                            int botv=s01[c]+(((s11[c]-s01[c])*wx)>>8);
-                            int ov=topv+(((botv-topv)*wy)>>8);
+                            int topv=s00[c]+(((s10[c]-s00[c])*wx+128)>>8);
+                            int botv=s01[c]+(((s11[c]-s01[c])*wx+128)>>8);
+                            int ov=topv+(((botv-topv)*wy+128)>>8);
                             filtered[c]=(uint8_t)(ov<0?0:(ov>255?255:ov));
                         }
                         filtered[3]=(uint8_t)sa;
@@ -498,20 +499,20 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                     for(int x=l;x<r;x++){
                         int o0=cx0[x],o1=cx1[x],wx=cwx[x];
                         const uint8_t *s00=r0+o0,*s10=r0+o1,*s01=r1+o0,*s11=r1+o1;
-                        int a0v=s00[3]+(((s10[3]-s00[3])*wx)>>8);
-                        int a1v=s01[3]+(((s11[3]-s01[3])*wx)>>8);
-                        int sa=a0v+(((a1v-a0v)*wy)>>8);
+                        int a0v=s00[3]+(((s10[3]-s00[3])*wx+128)>>8);
+                        int a1v=s01[3]+(((s11[3]-s01[3])*wx+128)>>8);
+                        int sa=a0v+(((a1v-a0v)*wy+128)>>8);
                         if(sa<0)sa=0;else if(sa>255)sa=255;
-                        int alpha=untinted?sa:div255[sa*ca];
+                        int alpha=untinted?sa:d255(sa*ca);
                         if(test && alpha<ref)continue;
                         if(mode && mask && !stencil(mode,mask+width*(y-y0)+x))continue;
                         if(zfunc && zbuf && !ztest(zfunc,a0.z,zbuf+width*(y-y0)+x))continue;
                         if(blend==6 || (!alpha && blend<=2))continue;
                         uint8_t filtered[4];
                         for(int c=0;c<3;c++){
-                            int topv=s00[c]+(((s10[c]-s00[c])*wx)>>8);
-                            int botv=s01[c]+(((s11[c]-s01[c])*wx)>>8);
-                            int ov=topv+(((botv-topv)*wy)>>8);
+                            int topv=s00[c]+(((s10[c]-s00[c])*wx+128)>>8);
+                            int botv=s01[c]+(((s11[c]-s01[c])*wx+128)>>8);
+                            int ov=topv+(((botv-topv)*wy+128)>>8);
                             filtered[c]=(uint8_t)(ov<0?0:(ov>255?255:ov));
                         }
                         filtered[3]=(uint8_t)sa;
@@ -538,15 +539,16 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                 uint8_t *drow=dst+4*width*y;
                 for(int x=l;x<r;x++){
                     const uint8_t *s=row+col[x];
-                    uint8_t a=s[3];
+                    uint32_t px; __builtin_memcpy(&px,s,4);
+                    uint32_t a=px>>24;
                     if(!a)continue;
                     uint8_t *d=drow+4*x;
-                    if(a==255){__builtin_memcpy(d,s,4);}
+                    if(a==255){__builtin_memcpy(d,&px,4);}
                     else{
-                        int ia=255-a;
-                        d[0]=div255[s[0]*a+d[0]*ia+127];
-                        d[1]=div255[s[1]*a+d[1]*ia+127];
-                        d[2]=div255[s[2]*a+d[2]*ia+127];
+                        int ia=255-(int)a;
+                        d[0]=d255(s[0]*(int)a+d[0]*ia+127);
+                        d[1]=d255(s[1]*(int)a+d[1]*ia+127);
+                        d[2]=d255(s[2]*(int)a+d[2]*ia+127);
                         d[3]=255;
                     }
                     pixels++;
@@ -560,16 +562,17 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                 int ty=t<0?0:(t>=(float)(th-1)?th-1:(int)t);
                 const uint8_t *row=tex+4*ty*tw;
                 uint8_t *drow=dst+4*width*y;
-                if(untinted){
+                if(noRgbTint){
                     for(int x=l;x<r;x++){
                         const uint8_t *s=row+col[x];
                         uint32_t px; __builtin_memcpy(&px,s,4);
                         if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
-                        int a=s[3];
+                        int a=untinted?(int)(px>>24):d255((int)(px>>24)*ca);
+                        if(!a)continue;
                         uint8_t *d=drow+4*x;
-                        int o0=d[0]+div255[s[0]*a]; d[0]=(uint8_t)(o0>255?255:o0);
-                        int o1=d[1]+div255[s[1]*a]; d[1]=(uint8_t)(o1>255?255:o1);
-                        int o2=d[2]+div255[s[2]*a]; d[2]=(uint8_t)(o2>255?255:o2);
+                        int o0=d[0]+d255(s[0]*a); d[0]=(uint8_t)(o0>255?255:o0);
+                        int o1=d[1]+d255(s[1]*a); d[1]=(uint8_t)(o1>255?255:o1);
+                        int o2=d[2]+d255(s[2]*a); d[2]=(uint8_t)(o2>255?255:o2);
                         d[3]=255;
                         pixels++;
                     }
@@ -578,12 +581,12 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         const uint8_t *s=row+col[x];
                         uint32_t px; __builtin_memcpy(&px,s,4);
                         if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
-                        int a=div255[s[3]*ca];
+                        int a=d255((int)(px>>24)*ca);
                         if(!a)continue;
                         uint8_t *d=drow+4*x;
-                        int o0=d[0]+div255[div255[s[0]*c0]*a]; d[0]=(uint8_t)(o0>255?255:o0);
-                        int o1=d[1]+div255[div255[s[1]*c1]*a]; d[1]=(uint8_t)(o1>255?255:o1);
-                        int o2=d[2]+div255[div255[s[2]*c2]*a]; d[2]=(uint8_t)(o2>255?255:o2);
+                        int o0=d[0]+d255(d255(s[0]*c0)*a); d[0]=(uint8_t)(o0>255?255:o0);
+                        int o1=d[1]+d255(d255(s[1]*c1)*a); d[1]=(uint8_t)(o1>255?255:o1);
+                        int o2=d[2]+d255(d255(s[2]*c2)*a); d[2]=(uint8_t)(o2>255?255:o2);
                         d[3]=255;
                         pixels++;
                     }
@@ -597,18 +600,36 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                 int ty=t<0?0:(t>=(float)(th-1)?th-1:(int)t);
                 const uint8_t *row=tex+4*ty*tw;
                 uint8_t *drow=dst+4*width*y;
-                for(int x=l;x<r;x++){
-                    const uint8_t *s=row+col[x];
-                    if(!s[3])continue;
-                    int alpha=div255[s[3]*ca];
-                    if(!alpha)continue;
-                    int ia=255-alpha;
-                    uint8_t *d=drow+4*x;
-                    d[0]=div255[div255[s[0]*c0]*alpha+d[0]*ia+127];
-                    d[1]=div255[div255[s[1]*c1]*alpha+d[1]*ia+127];
-                    d[2]=div255[div255[s[2]*c2]*alpha+d[2]*ia+127];
-                    d[3]=255;
-                    pixels++;
+                if(noRgbTint){
+                    for(int x=l;x<r;x++){
+                        const uint8_t *s=row+col[x];
+                        uint8_t sa=s[3];
+                        if(!sa)continue;
+                        int alpha=d255(sa*ca);
+                        if(!alpha)continue;
+                        int ia=255-alpha;
+                        uint8_t *d=drow+4*x;
+                        d[0]=d255(s[0]*alpha+d[0]*ia+127);
+                        d[1]=d255(s[1]*alpha+d[1]*ia+127);
+                        d[2]=d255(s[2]*alpha+d[2]*ia+127);
+                        d[3]=255;
+                        pixels++;
+                    }
+                }else{
+                    for(int x=l;x<r;x++){
+                        const uint8_t *s=row+col[x];
+                        uint8_t sa=s[3];
+                        if(!sa)continue;
+                        int alpha=d255(sa*ca);
+                        if(!alpha)continue;
+                        int ia=255-alpha;
+                        uint8_t *d=drow+4*x;
+                        d[0]=d255(d255(s[0]*c0)*alpha+d[0]*ia+127);
+                        d[1]=d255(d255(s[1]*c1)*alpha+d[1]*ia+127);
+                        d[2]=d255(d255(s[2]*c2)*alpha+d[2]*ia+127);
+                        d[3]=255;
+                        pixels++;
+                    }
                 }
             }
             return pixels;
@@ -620,7 +641,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
             uint8_t *drow=dst+4*width*y;
             for(int x=l;x<r;x++){
                 const uint8_t *s=row+col[x];
-                int alpha=div255[s[3]*ca];
+                int alpha=d255(s[3]*ca);
                 if(test && alpha<ref)continue;
                 if(mode && mask && !stencil(mode,mask+width*(y-y0)+x))continue;
                 if(zfunc && zbuf && !ztest(zfunc,a0.z,zbuf+width*(y-y0)+x))continue;
@@ -653,6 +674,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
         uint32_t tint=a.color;
         int ca=tint>>24, c0=tint&255, c1=(tint>>8)&255, c2=(tint>>16)&255;
         int untinted=(tint==UINT32_MAX);
+        int noRgbTint=((tint&0x00ffffffu)==0x00ffffffu);
         for(int y=top;y<bottom;y++){
             double py=y+.5-a.y,px0=.5-a.x;
             double sk=ey*inv,sb=(px0*ey-py*ex)*inv;
@@ -677,22 +699,93 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
             if(simple && !samp && blend<2){
                 float ut=uu*ftw, vt=vv*fth;
                 float twm=(float)(tw-1), thm=(float)(th-1);
-                if(untinted){
+                int span=x1-x0;
+                float ut1=ut+dut*(float)(span-1), vt1=vt+dvt*(float)(span-1);
+                int inRange=(ut>=0.f && ut1>=0.f && ut<twm && ut1<twm && vt>=0.f && vt1>=0.f && vt<thm && vt1<thm);
+                if(inRange){
+                    int32_t ufx=(int32_t)(ut*65536.f), vfx=(int32_t)(vt*65536.f);
+                    int32_t dufx=(int32_t)(dut*65536.f), dvfx=(int32_t)(dvt*65536.f);
+                    if(untinted){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint32_t px; __builtin_memcpy(&px,src,4);
+                            uint32_t al=px>>24;
+                            if(!al)continue;
+                            uint8_t *d=drow+4*x;
+                            if(al==255){__builtin_memcpy(d,&px,4);}
+                            else{
+                                int ia=255-(int)al;
+                                d[0]=d255(src[0]*(int)al+d[0]*ia+127);
+                                d[1]=d255(src[1]*(int)al+d[1]*ia+127);
+                                d[2]=d255(src[2]*(int)al+d[2]*ia+127);
+                                d[3]=255;
+                            }
+                            pixels++;
+                        }
+                    }else if(noRgbTint){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=d255(sa*ca);
+                            if(!alpha)continue;
+                            int ia=255-alpha;
+                            uint8_t *d=drow+4*x;
+                            d[0]=d255(src[0]*alpha+d[0]*ia+127);
+                            d[1]=d255(src[1]*alpha+d[1]*ia+127);
+                            d[2]=d255(src[2]*alpha+d[2]*ia+127);
+                            d[3]=255;
+                            pixels++;
+                        }
+                    }else{
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=d255(sa*ca);
+                            if(!alpha)continue;
+                            int ia=255-alpha;
+                            uint8_t *d=drow+4*x;
+                            d[0]=d255(d255(src[0]*c0)*alpha+d[0]*ia+127);
+                            d[1]=d255(d255(src[1]*c1)*alpha+d[1]*ia+127);
+                            d[2]=d255(d255(src[2]*c2)*alpha+d[2]*ia+127);
+                            d[3]=255;
+                            pixels++;
+                        }
+                    }
+                }else if(untinted){
                     for(int x=x0;x<x1;x++,ut+=dut,vt+=dvt){
                         int tx=(int)(ut<0.f?0.f:(ut>twm?twm:ut));
                         int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
                         const uint8_t *src=tex+4*(ty*tw+tx);
-                        uint8_t al=src[3];
+                        uint32_t px; __builtin_memcpy(&px,src,4);
+                        uint32_t al=px>>24;
                         if(!al)continue;
                         uint8_t *d=drow+4*x;
-                        if(al==255){__builtin_memcpy(d,src,4);}
+                        if(al==255){__builtin_memcpy(d,&px,4);}
                         else{
-                            int ia=255-al;
-                            d[0]=div255[src[0]*al+d[0]*ia+127];
-                            d[1]=div255[src[1]*al+d[1]*ia+127];
-                            d[2]=div255[src[2]*al+d[2]*ia+127];
+                            int ia=255-(int)al;
+                            d[0]=d255(src[0]*(int)al+d[0]*ia+127);
+                            d[1]=d255(src[1]*(int)al+d[1]*ia+127);
+                            d[2]=d255(src[2]*(int)al+d[2]*ia+127);
                             d[3]=255;
                         }
+                        pixels++;
+                    }
+                }else if(noRgbTint){
+                    for(int x=x0;x<x1;x++,ut+=dut,vt+=dvt){
+                        int tx=(int)(ut<0.f?0.f:(ut>twm?twm:ut));
+                        int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
+                        const uint8_t *src=tex+4*(ty*tw+tx);
+                        if(!src[3])continue;
+                        int alpha=d255(src[3]*ca);
+                        if(!alpha)continue;
+                        int ia=255-alpha;
+                        uint8_t *d=drow+4*x;
+                        d[0]=d255(src[0]*alpha+d[0]*ia+127);
+                        d[1]=d255(src[1]*alpha+d[1]*ia+127);
+                        d[2]=d255(src[2]*alpha+d[2]*ia+127);
+                        d[3]=255;
                         pixels++;
                     }
                 }else{
@@ -701,13 +794,13 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
                         const uint8_t *src=tex+4*(ty*tw+tx);
                         if(!src[3])continue;
-                        int alpha=div255[src[3]*ca];
+                        int alpha=d255(src[3]*ca);
                         if(!alpha)continue;
                         int ia=255-alpha;
                         uint8_t *d=drow+4*x;
-                        d[0]=div255[div255[src[0]*c0]*alpha+d[0]*ia+127];
-                        d[1]=div255[div255[src[1]*c1]*alpha+d[1]*ia+127];
-                        d[2]=div255[div255[src[2]*c2]*alpha+d[2]*ia+127];
+                        d[0]=d255(d255(src[0]*c0)*alpha+d[0]*ia+127);
+                        d[1]=d255(d255(src[1]*c1)*alpha+d[1]*ia+127);
+                        d[2]=d255(d255(src[2]*c2)*alpha+d[2]*ia+127);
                         d[3]=255;
                         pixels++;
                     }
@@ -715,18 +808,54 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
             }else if(simple && !samp && blend==2){
                 float ut=uu*ftw, vt=vv*fth;
                 float twm=(float)(tw-1), thm=(float)(th-1);
-                if(untinted){
+                int span=x1-x0;
+                float ut1=ut+dut*(float)(span-1), vt1=vt+dvt*(float)(span-1);
+                int inRange=(ut>=0.f && ut1>=0.f && ut<twm && ut1<twm && vt>=0.f && vt1>=0.f && vt<thm && vt1<thm);
+                if(inRange){
+                    int32_t ufx=(int32_t)(ut*65536.f), vfx=(int32_t)(vt*65536.f);
+                    int32_t dufx=(int32_t)(dut*65536.f), dvfx=(int32_t)(dvt*65536.f);
+                    if(noRgbTint){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint32_t px; __builtin_memcpy(&px,src,4);
+                            if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
+                            int al=untinted?(int)(px>>24):d255((int)(px>>24)*ca);
+                            if(!al)continue;
+                            uint8_t *d=drow+4*x;
+                            int o0=d[0]+d255(src[0]*al); d[0]=(uint8_t)(o0>255?255:o0);
+                            int o1=d[1]+d255(src[1]*al); d[1]=(uint8_t)(o1>255?255:o1);
+                            int o2=d[2]+d255(src[2]*al); d[2]=(uint8_t)(o2>255?255:o2);
+                            d[3]=255;
+                            pixels++;
+                        }
+                    }else{
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint32_t px; __builtin_memcpy(&px,src,4);
+                            if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
+                            int al=d255((int)(px>>24)*ca);
+                            if(!al)continue;
+                            uint8_t *d=drow+4*x;
+                            int o0=d[0]+d255(d255(src[0]*c0)*al); d[0]=(uint8_t)(o0>255?255:o0);
+                            int o1=d[1]+d255(d255(src[1]*c1)*al); d[1]=(uint8_t)(o1>255?255:o1);
+                            int o2=d[2]+d255(d255(src[2]*c2)*al); d[2]=(uint8_t)(o2>255?255:o2);
+                            d[3]=255;
+                            pixels++;
+                        }
+                    }
+                }else if(noRgbTint){
                     for(int x=x0;x<x1;x++,ut+=dut,vt+=dvt){
                         int tx=(int)(ut<0.f?0.f:(ut>twm?twm:ut));
                         int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
                         const uint8_t *src=tex+4*(ty*tw+tx);
                         uint32_t px; __builtin_memcpy(&px,src,4);
                         if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
-                        int al=src[3];
+                        int al=untinted?(int)(px>>24):d255((int)(px>>24)*ca);
+                        if(!al)continue;
                         uint8_t *d=drow+4*x;
-                        int o0=d[0]+div255[src[0]*al]; d[0]=(uint8_t)(o0>255?255:o0);
-                        int o1=d[1]+div255[src[1]*al]; d[1]=(uint8_t)(o1>255?255:o1);
-                        int o2=d[2]+div255[src[2]*al]; d[2]=(uint8_t)(o2>255?255:o2);
+                        int o0=d[0]+d255(src[0]*al); d[0]=(uint8_t)(o0>255?255:o0);
+                        int o1=d[1]+d255(src[1]*al); d[1]=(uint8_t)(o1>255?255:o1);
+                        int o2=d[2]+d255(src[2]*al); d[2]=(uint8_t)(o2>255?255:o2);
                         d[3]=255;
                         pixels++;
                     }
@@ -737,12 +866,12 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         const uint8_t *src=tex+4*(ty*tw+tx);
                         uint32_t px; __builtin_memcpy(&px,src,4);
                         if(!(px&0xff000000u) || !(px&0x00ffffffu))continue;
-                        int al=div255[src[3]*ca];
+                        int al=d255((int)(px>>24)*ca);
                         if(!al)continue;
                         uint8_t *d=drow+4*x;
-                        int o0=d[0]+div255[div255[src[0]*c0]*al]; d[0]=(uint8_t)(o0>255?255:o0);
-                        int o1=d[1]+div255[div255[src[1]*c1]*al]; d[1]=(uint8_t)(o1>255?255:o1);
-                        int o2=d[2]+div255[div255[src[2]*c2]*al]; d[2]=(uint8_t)(o2>255?255:o2);
+                        int o0=d[0]+d255(d255(src[0]*c0)*al); d[0]=(uint8_t)(o0>255?255:o0);
+                        int o1=d[1]+d255(d255(src[1]*c1)*al); d[1]=(uint8_t)(o1>255?255:o1);
+                        int o2=d[2]+d255(d255(src[2]*c2)*al); d[2]=(uint8_t)(o2>255?255:o2);
                         d[3]=255;
                         pixels++;
                     }
@@ -757,12 +886,12 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                     uint32_t px; __builtin_memcpy(&px,src,4);
                     if(!(px&0x00ffffffu))continue;
                     uint8_t *d=drow+4*x;
-                    int v0=untinted?src[0]:div255[src[0]*c0];
-                    int v1=untinted?src[1]:div255[src[1]*c1];
-                    int v2=untinted?src[2]:div255[src[2]*c2];
-                    int o0=v0+div255[d[0]*(255-v0)+127]; d[0]=(uint8_t)(o0>255?255:o0);
-                    int o1=v1+div255[d[1]*(255-v1)+127]; d[1]=(uint8_t)(o1>255?255:o1);
-                    int o2=v2+div255[d[2]*(255-v2)+127]; d[2]=(uint8_t)(o2>255?255:o2);
+                    int v0=noRgbTint?src[0]:d255(src[0]*c0);
+                    int v1=noRgbTint?src[1]:d255(src[1]*c1);
+                    int v2=noRgbTint?src[2]:d255(src[2]*c2);
+                    int o0=v0+d255(d[0]*(255-v0)+127); d[0]=(uint8_t)(o0>255?255:o0);
+                    int o1=v1+d255(d[1]*(255-v1)+127); d[1]=(uint8_t)(o1>255?255:o1);
+                    int o2=v2+d255(d[2]*(255-v2)+127); d[2]=(uint8_t)(o2>255?255:o2);
                     d[3]=255;
                     pixels++;
                 }
@@ -800,7 +929,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                     int sa=a0v+(((a1v-a0v)*wy)>>8);
                     if(sa<=0)continue;
                     if(sa>255)sa=255;
-                    int al=untinted?sa:div255[sa*ca];
+                    int al=untinted?sa:d255(sa*ca);
                     if(!al)continue;
                     uint8_t filtered[4];
                     for(int ch=0;ch<3;ch++){
@@ -827,7 +956,7 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         int ty=vt<0.f?0:(vt>=(float)(th-1)?th-1:(int)vt);
                         src=tex+4*(ty*tw+tx);
                     }
-                    int alpha=div255[src[3]*ca];
+                    int alpha=d255(src[3]*ca);
                     if(test && alpha<ref)continue;
                     if(mode && mask && !stencil(mode,mask+width*(y-y0)+x))continue;
                     if(zfunc && zbuf && !ztest(zfunc,zz,zbuf+width*(y-y0)+x))continue;
@@ -848,7 +977,8 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
 #include <stdatomic.h>
 #endif
 typedef struct {const uint8_t *tex; int w,h; Vertex q[4];} Strip;
-typedef struct {uint8_t *dst; const Strip *items; int n; int counts[16]; int scale;} Frame;
+typedef struct {uint8_t b0,b1;} BandRange;
+typedef struct {uint8_t *dst; const Strip *items; const BandRange *ranges; int n; int counts[16]; int scale; int clear;} Frame;
 // Each worker owns disjoint scanlines. Preserve the game's compositing order.
 static int lineBand(int width,const Strip *s,int y0,uint8_t *dst,uint8_t *mask){
     Vertex a=s->q[0],b=s->q[1];
@@ -887,19 +1017,29 @@ static void paint(void *context,size_t idx){
     int count=0;
     int scale=f->scale;
     int width=640*scale;
+    int band0=(int)(idx*60);
+    if(f->clear){
+        memset(f->dst+(size_t)band0*(size_t)width*4,0,(size_t)60*(size_t)width*4);
+    }
     uint8_t mask[1280*60];int initialized=0;
     float *zb=g_zbuf[idx];int zinit=0;
-    float band0=idx*60.f,band1=band0+60.f;
-    float uband0=scale==2?band0*0.5f:band0, uband1=scale==2?band1*0.5f:band1;
+    const BandRange *ranges=f->ranges;
+    float uband0=scale==2?band0*0.5f:(float)band0, uband1=scale==2?(band0+60)*0.5f:(float)(band0+60);
     for(int j=0;j<f->n;j++){
+        if(ranges){
+            uint8_t rb0=ranges[j].b0;
+            if((uint8_t)idx<rb0 || (uint8_t)idx>ranges[j].b1)continue;
+        }
         const Strip *s=f->items+j;
         if(s->w==-1){memset(mask,255,sizeof mask);initialized=1;continue;}
         if(s->w==-2){clearZBand(zb,width*60);zinit=1;continue;}
         if(!initialized && ((s->h>>20)&15)){memset(mask,255,sizeof mask);initialized=1;}
         if(!zinit && s->w>0 && ((s->w>>19)&15)){clearZBand(zb,width*60);zinit=1;}
         if(s->w==0){
-            float top=fminf(s->q[0].y,s->q[1].y), bot=fmaxf(s->q[0].y,s->q[1].y);
-            if(bot<uband0||top>=uband1)continue;
+            if(!ranges){
+                float top=fminf(s->q[0].y,s->q[1].y), bot=fmaxf(s->q[0].y,s->q[1].y);
+                if(bot<uband0||top>=uband1)continue;
+            }
             Strip scaled;
             if(scale==2){
                 scaled=*s;
@@ -907,14 +1047,15 @@ static void paint(void *context,size_t idx){
                 scaled.q[1].x*=2.f; scaled.q[1].y*=2.f;
                 s=&scaled;
             }
-            count+=lineBand(width,s,(int)band0,f->dst,mask);
+            count+=lineBand(width,s,band0,f->dst,mask);
             continue;
         }
-        // Cull in unscaled coordinates BEFORE copying/scaling the Strip!
-        float q0y=s->q[0].y, q1y=s->q[1].y, q2y=s->q[2].y, q3y=s->q[3].y;
-        float top=fminf(fminf(q0y,q1y),fminf(q2y,q3y));
-        float bot=fmaxf(fmaxf(q0y,q1y),fmaxf(q2y,q3y));
-        if(bot<uband0||top>=uband1)continue;
+        if(!ranges){
+            float q0y=s->q[0].y, q1y=s->q[1].y, q2y=s->q[2].y, q3y=s->q[3].y;
+            float top=fminf(fminf(q0y,q1y),fminf(q2y,q3y));
+            float bot=fmaxf(fmaxf(q0y,q1y),fmaxf(q2y,q3y));
+            if(bot<uband0||top>=uband1)continue;
+        }
         Strip scaled;
         if(scale==2){
             scaled=*s;
@@ -924,7 +1065,7 @@ static void paint(void *context,size_t idx){
             scaled.q[3].x*=2.f; scaled.q[3].y*=2.f;
             s=&scaled;
         }
-        count+=drawBand(width,(int)band0,(int)band1,f->dst,s->tex,s->w,s->h,s->q,mask,zb)>0;
+        count+=drawBand(width,band0,band0+60,f->dst,s->tex,s->w,s->h,s->q,mask,zb)>0;
     }
     f->counts[idx]=count;
 }
@@ -1089,14 +1230,21 @@ EX3_EXPORT int paintNode(uint8_t *dst,const uint8_t *node,int nodeBytes,const ui
     return drawBatch(dst,&strip,1);
 }
 #ifdef _WIN32
-typedef struct { Frame *f; size_t i; } BandTask;
-static BandTask g_win_tasks[16];
-static PTP_WORK g_win_works[16];
+static volatile LONG g_win_next_band;
+static int g_win_nbands;
+static Frame *g_win_frame;
+static PTP_WORK g_win_works[15];
+static int g_win_workers = 0;
 static int g_win_pool_ready = 0;
 static void CALLBACK winPaint(PTP_CALLBACK_INSTANCE inst, PVOID ctx, PTP_WORK work) {
-    (void)inst; (void)work;
-    BandTask *t = (BandTask *)ctx;
-    paint(t->f, t->i);
+    (void)inst; (void)ctx; (void)work;
+    Frame *f = g_win_frame;
+    int nb = g_win_nbands;
+    for (;;) {
+        LONG idx = InterlockedIncrement(&g_win_next_band) - 1;
+        if (idx >= nb) break;
+        paint(f, (size_t)idx);
+    }
 }
 #elif !defined(__APPLE__)
 #define POSIX_WORKERS 4
@@ -1133,24 +1281,58 @@ static void *posixWorker(void *arg) {
     return NULL;
 }
 #endif
-static int drawScaled(uint8_t *dst,const Strip *items,int n,int scale){
+static BandRange g_ranges[8192];
+static int drawScaled(uint8_t *dst,const Strip *items,int n,int scale,int clear){
     prepare();
-    Frame f={dst,items,n,{0},scale};
     int nbands=8*scale;
+    const BandRange *ranges=NULL;
+    if(n>0 && n<=8192){
+        float invH=(scale==2)?(1.f/30.f):(1.f/60.f);
+        int maxB=nbands-1;
+        for(int j=0;j<n;j++){
+            const Strip *s=items+j;
+            if(s->w<0){g_ranges[j]=(BandRange){0,(uint8_t)maxB};continue;}
+            float top,bot;
+            if(s->w==0){
+                top=fminf(s->q[0].y,s->q[1].y);
+                bot=fmaxf(s->q[0].y,s->q[1].y);
+            }else{
+                float y0=s->q[0].y,y1=s->q[1].y,y2=s->q[2].y,y3=s->q[3].y;
+                top=fminf(fminf(y0,y1),fminf(y2,y3));
+                bot=fmaxf(fmaxf(y0,y1),fmaxf(y2,y3));
+            }
+            if(bot<0.f || top>=480.f){g_ranges[j]=(BandRange){255,0};continue;}
+            int b0=(int)(top*invH); if(b0<0)b0=0; else if(b0>maxB)b0=maxB;
+            int b1=(int)(bot*invH); if(b1<0)b1=0; else if(b1>maxB)b1=maxB;
+            g_ranges[j]=(BandRange){(uint8_t)b0,(uint8_t)b1};
+        }
+        ranges=g_ranges;
+    }
+    Frame f={dst,items,ranges,n,{0},scale,clear};
 #ifdef _WIN32
     if(!g_win_pool_ready){
-        for(int i=0;i<16;i++){
-            g_win_tasks[i].i=(size_t)i;
-            g_win_works[i]=CreateThreadpoolWork(winPaint,&g_win_tasks[i],NULL);
+        SYSTEM_INFO si; GetSystemInfo(&si);
+        int ncpu=(int)si.dwNumberOfProcessors;
+        g_win_workers=ncpu>1?(ncpu-1):0;
+        if(g_win_workers>15)g_win_workers=15;
+        for(int i=0;i<g_win_workers;i++){
+            g_win_works[i]=CreateThreadpoolWork(winPaint,NULL,NULL);
         }
         g_win_pool_ready=1;
     }
-    for(int i=0;i<nbands;i++){
-        g_win_tasks[i].f=&f;
+    g_win_frame=&f;
+    g_win_nbands=nbands;
+    InterlockedExchange(&g_win_next_band,0);
+    int nw=g_win_workers<(nbands-1)?g_win_workers:(nbands-1);
+    for(int i=0;i<nw;i++){
         if(g_win_works[i]) SubmitThreadpoolWork(g_win_works[i]);
-        else paint(&f,(size_t)i);
     }
-    for(int i=0;i<nbands;i++){
+    for(;;){
+        LONG idx=InterlockedIncrement(&g_win_next_band)-1;
+        if(idx>=nbands)break;
+        paint(&f,(size_t)idx);
+    }
+    for(int i=0;i<nw;i++){
         if(g_win_works[i]) WaitForThreadpoolWorkCallbacks(g_win_works[i],FALSE);
     }
 #elif defined(__APPLE__)
@@ -1184,5 +1366,7 @@ static int drawScaled(uint8_t *dst,const Strip *items,int n,int scale){
     for(int i=0;i<nbands;i++)total+=f.counts[i];
     return total;
 }
-EX3_EXPORT int drawBatch(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,1);}
-EX3_EXPORT int drawBatchHD(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,2);}
+EX3_EXPORT int drawBatch(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,1,0);}
+EX3_EXPORT int drawBatchHD(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,2,0);}
+EX3_EXPORT int drawBatchClear(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,1,1);}
+EX3_EXPORT int drawBatchHDClear(uint8_t *dst,const Strip *items,int n){return drawScaled(dst,items,n,2,1);}

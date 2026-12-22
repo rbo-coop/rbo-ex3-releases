@@ -1438,6 +1438,10 @@ if __name__=='__main__':
   _fields_=[('tex',c.c_void_p),('w',c.c_int),('h',c.c_int),('key',c.c_uint32)]
  raster.drawBatch.argtypes=[c.c_void_p,c.c_char_p,c.c_int]
  raster.drawBatchHD.argtypes=raster.drawBatch.argtypes
+ _draw_batch_clear=getattr(raster,'drawBatchClear',None)
+ _draw_batch_hd_clear=getattr(raster,'drawBatchHDClear',None)
+ if _draw_batch_clear is not None:_draw_batch_clear.argtypes=raster.drawBatch.argtypes
+ if _draw_batch_hd_clear is not None:_draw_batch_hd_clear.argtypes=raster.drawBatch.argtypes
  raster.swapBGRA.argtypes=[c.c_char_p,c.c_int]
  raster.blitImage.argtypes=[c.c_void_p,c.c_int,c.c_char_p,c.c_int,c.c_int,c.c_int,c.c_int]
  raster.blitImage.restype=c.c_int
@@ -1770,9 +1774,8 @@ if __name__=='__main__':
   col=(alpha<<24)|0x00ffffff
   for i,p in enumerate(ps):
    if not p or life_state["eliminated"][i]:continue
-   cur=read(p+0x958)[0]
-   if not cur:continue
    best={}
+   cur=read(p+0x958)[0]
    steps=0
    while cur and steps<32:
     steps+=1
@@ -1786,6 +1789,14 @@ if __name__=='__main__':
       stat_val=signed32(read(cur+0x20)[0]) if bid==58 else 0
       best[bid]=(ticks,stat_val,kind)
     cur=nxt
+   # Endure (Male & Female Swordman) stores its 120Hz super-armor countdown directly in actor+0x724
+   # rather than the actor+0x958 status linked list.
+   endure_t=signed32(read(p+0x724)[0])
+   if 60<=endure_t<0x100000:
+    et60=(endure_t+1)//2
+    prev11=best.get(11)
+    if prev11 is None or et60>prev11[0]:
+     best[11]=(et60,0,0)
    if not best:continue
    items=sorted(best.items(),key=lambda kv:kv[1][0])[:8]
    bx=card_xs[i]+4.0
@@ -1853,12 +1864,18 @@ if __name__=='__main__':
  _secret_dead_notified=[False,False,False]
  _kafra_branch_patch=[None,None,None]
  _kafra_branch_seq=[0,0,0]
+ _kafra_branch_armed=[False,False,False]
+ _kafra_air_ticks=[0,0,0]
  _KAFRA_BRANCH_PAT=struct.pack('<6i',248,0,91,1,109,-148)
- _KAFRA_SUMMON_PATS=(
-  struct.pack('<6i',248,0,82,1,0,0),       # Allied Kafra clone (mot 82)
-  struct.pack('<6i',248,0,71,3,0,0),       # Falling Cart slam (mot 71)
-  struct.pack('<6i',242,100,12,248,0,76),  # Flying Blade volley (mot 76)
-  struct.pack('<6i',248,0,60,1,94,-13),    # Cleaver shockwave (mot 60)
+ # Real, self-deleting (end=(6,0,0)) damaging Kafra sub-actor records written into Player Kafra's
+ # cloned FOB tail (512B CRT slack) so Dry Branch & Shadow Dry Branch deal reliable multi-hit
+ # damage on every stage with zero ghost-actor leaks or crashes:
+ _KAFRA_BRANCH_SUMMONS=(
+  (60,80,-13),   # 0: Close Cleaver Shockwave (4 active hit frames, self-deletes)
+  (60,130,-13),  # 1: Mid Cleaver Shockwave (4 active hit frames, self-deletes)
+  (60,175,-13),  # 2: Far Cleaver Shockwave (4 active hit frames, self-deletes)
+  (60,105,-13),  # 3: Mid-Close Cleaver Shockwave (4 active hit frames, self-deletes)
+  (60,-100,-13), # 4: Rear Cleaver Shockwave (for Shadow Dry Branch after phasing through enemies)
  )
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
@@ -2026,6 +2043,8 @@ if __name__=='__main__':
   _secret_run_ticks[:]=[0,0,0]
   _secret_regen_ticks[:]=[0,0,0]
   _secret_dead_notified[:]=[False,False,False]
+  _kafra_branch_armed[:]=[False,False,False]
+  _kafra_air_ticks[:]=[0,0,0]
   ps=read(0xadff5c,3)
   for s in range(3):
    j=_active_ui_jobs[s]
@@ -2100,19 +2119,26 @@ if __name__=='__main__':
       if j==15:
        # Make Kafra's Dry Branch (623+Z) & Shadow Branch (623+X) work on EVERY stage:
        # L[1150] spawns two identical mot 91 branches (which only do something in Stage 8).
-       # Keep the 1st spawn as the flying Dead Branch (mot 91) and retarget the 2nd spawn
-       # on Player Kafra herself to her native allied summon tables (Kafra clone / Cart slam /
-       # Blade volley / Cleaver blast). Boss Kafra keeps her original unmodified FOB.
+       # Write 4 genuine, high-damage opcode-248 summon records into Player Kafra's cloned FOB
+       # 512-byte CRT tail (prog_ptr + prog_sz, offset < 0x10000) so:
+       #   - Dry Branch (mot 90) throws the Dead Branch (r1) + cycles all 4 damaging summons (r2).
+       #   - Shadow Branch (mot 93) fires BOTH Cleaver Flurry (r1) AND Cleaver Shockwave (r2).
+       # Boss Kafra keeps her original unmodified FOB.
        br_off=blob.find(_KAFRA_BRANCH_PAT)
-       if br_off!=-1:
+       if br_off!=-1 and prog_sz and prog_sz+len(_KAFRA_BRANCH_SUMMONS)*60<0x10000:
         rpat=struct.pack('<3H',1,1,br_off)
         r1=blob.find(rpat)
         r2=blob.find(rpat,r1+2) if r1!=-1 else -1
-        summon_offs=[o for pat in _KAFRA_SUMMON_PATS if (o:=blob.find(pat))!=-1]
-        if r2!=-1 and summon_offs:
+        if r1!=-1 and r2!=-1:
+         summon_offs=[]
+         for si,(smot,sdx,sdy) in enumerate(_KAFRA_BRANCH_SUMMONS):
+          soff=prog_sz+si*60
+          rec_bytes=struct.pack('<15i',248,0,smot,1,sdx,sdy,1,2,1,1,0x20000,65543,14,100,-1)
+          u.mem_write(prog_ptr+soff,rec_bytes)
+          summon_offs.append(soff)
          u.mem_write(prog_ptr+r2+4,struct.pack('<H',summon_offs[0]))
-         _kafra_branch_patch[s]=(prog_ptr+r2+4,summon_offs)
-         print(f"secret-fix: wired Kafra Dry Branch summons ({len(summon_offs)} modes) for slot {s+1}")
+         _kafra_branch_patch[s]=(prog_ptr+r1+4,prog_ptr+r2+4,br_off,summon_offs)
+         print(f"secret-fix: wired Kafra Dry Branch summons ({len(summon_offs)} damaging modes) for slot {s+1}")
       # Gate unlearned skills & stat moves natively inside this player slot's FOB command table,
       # then rebuild cdata+0x6e98 via fn_444b40 + fn_4449d0 (since 0x43be20 already parsed the
       # unpatched FOB earlier!). Zero SP drain, zero startup flash, clean normal-attack fallback.
@@ -2350,18 +2376,37 @@ if __name__=='__main__':
     if act==46 and frm in (2,3) and st_p:
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
-    # 3. Kafra Dry Branch (mot 90) & Shadow Branch (mot 93):
-    #    - Dry Branch cycles chaotic allied summons (Kafra clone / Cart slam / Blade volley / Cleaver blast).
-    #    - Shadow Branch always summons two allied Kafra clones while Kafra shadow-vanishes invulnerably.
+    # 3. Kafra Air Z (mot 7) & Air X (mot 8) recovery fix:
+    #    Kafra's jump lasts ~2s and mot 7/8 f05 loops f04<->f05 forever until landing, freezing her
+    #    in the final attack pose on whiff. After f05's 3-frame follow-through completes while airborne,
+    #    transition cleanly into her native falling animation (mot 36 f05, spr 28<->29).
+    if act in (7,8) and frm==5 and signed32(read(p+0x9c)[0])<0:
+     _kafra_air_ticks[s]+=1
+     if _kafra_air_ticks[s]>=6:
+      u.mem_write(p+0x60,bytes([36,5]));put(p+0x6c,0)
+      _kafra_air_ticks[s]=0
+    else:
+     _kafra_air_ticks[s]=0
+    # 4. Kafra Dry Branch (mot 90) & Shadow Branch (mot 93):
+    #    - Dry Branch throws the Dead Branch (r1) + cycles 4 damaging summons once per cast (r2).
+    #    - Shadow Branch unleashes BOTH Cleaver Flurry Clone (r1) AND Cleaver Shockwave (r2).
     bp=_kafra_branch_patch[s]
-    if bp and ((act==90 and frm==0) or (act==93 and frm==0)):
-     ref_addr,summon_offs=bp
-     if act==93:
-      chosen=summon_offs[0]
-     else:
-      chosen=summon_offs[_kafra_branch_seq[s]%len(summon_offs)]
-      _kafra_branch_seq[s]+=1
-     u.mem_write(ref_addr,struct.pack('<H',chosen))
+    if bp:
+     r1_addr,r2_addr,br_off,summon_offs=bp
+     if act==90 and frm==0:
+      if not _kafra_branch_armed[s]:
+       _kafra_branch_armed[s]=True
+       chosen=summon_offs[_kafra_branch_seq[s]%4]
+       _kafra_branch_seq[s]+=1
+       u.mem_write(r1_addr,struct.pack('<H',br_off))
+       u.mem_write(r2_addr,struct.pack('<H',chosen))
+     elif act==93 and frm==0:
+      if not _kafra_branch_armed[s]:
+       _kafra_branch_armed[s]=True
+       u.mem_write(r1_addr,struct.pack('<H',summon_offs[4]))  # Rear Cleaver Shockwave (mot 60 @ -100)
+       u.mem_write(r2_addr,struct.pack('<H',summon_offs[0]))  # Front Cleaver Shockwave (mot 60 @ +80)
+     elif act not in (90,93):
+      _kafra_branch_armed[s]=False
 
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
@@ -2590,7 +2635,8 @@ if __name__=='__main__':
    assert dest is None
    dest=hd_buf
   elif dest is None:dest=frame_buf
-  if clear:c.memset(dest,0,len(dest))
+  use_par_clear=bool(clear and ((scale==2 and _draw_batch_hd_clear is not None) or (scale!=2 and _draw_batch_clear is not None)))
+  if clear and not use_par_clear:c.memset(dest,0,len(dest))
   size=read(0x4b7e48)[0]*268
   assert size<=2680000
   tri_count=min(read(0x80473c)[0],50)
@@ -2666,7 +2712,10 @@ if __name__=='__main__':
    def view(buf):
     return None if not buf else c.addressof(c.c_char.from_buffer(buf))
    count=raster.buildBatch(view(quads),0x4d7e08,size,view(heads),0x7662d0,3072,view(tris),0x4b7e50,len(tris),view(quad2),0x4b91d8,len(quad2),view(state),0x4a6500,len(state),view(toggle),0x803dc0,len(toggle),0x766ec4,tex,len(tex),batch_slab,need) if size or tri_count or quad2_count or root else 0
-  draw=raster.drawBatchHD if scale==2 else raster.drawBatch
+  if use_par_clear:
+   draw=_draw_batch_hd_clear if scale==2 else _draw_batch_clear
+  else:
+   draw=raster.drawBatchHD if scale==2 else raster.drawBatch
   return dest,draw(dest,batch_slab,count)
 
  scene_submissions=[]
