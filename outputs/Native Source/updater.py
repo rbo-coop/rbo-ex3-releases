@@ -150,6 +150,13 @@ def _ps_quote(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def _win_msgbox(title: str, message: str, flags: int) -> int:
+    import ctypes
+    user32 = ctypes.windll.user32
+    # MB_TOPMOST (0x40000) | MB_SETFOREGROUND (0x10000)
+    return int(user32.MessageBoxW(None, str(message), str(title), int(flags) | 0x50000))
+
+
 def prompt_yes_no(title: str, message: str) -> bool:
     if is_macos():
         script = (
@@ -169,21 +176,9 @@ def prompt_yes_no(title: str, message: str) -> bool:
         except Exception:
             pass
     elif is_windows():
-        ps = (
-            "Add-Type -AssemblyName System.Windows.Forms; "
-            "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'; "
-            f"$r = [System.Windows.Forms.MessageBox]::Show($f, {_ps_quote(message)}, {_ps_quote(title)}, 'YesNo', 'Information'); "
-            "$f.Dispose(); "
-            "if ($r -eq 'Yes') { exit 0 } else { exit 1 }"
-        )
         try:
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps],
-                capture_output=True,
-                text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            return res.returncode == 0
+            # MB_YESNO (0x04) | MB_ICONINFORMATION (0x40); IDYES == 6
+            return _win_msgbox(title, message, 0x04 | 0x40) == 6
         except Exception:
             pass
     if sys.stdin.isatty():
@@ -205,17 +200,11 @@ def notify(title: str, message: str) -> None:
         )
         subprocess.run(["osascript", "-e", script, title, message], capture_output=True)
     elif is_windows():
-        ps = (
-            "Add-Type -AssemblyName System.Windows.Forms; "
-            "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'; "
-            f"[void][System.Windows.Forms.MessageBox]::Show($f, {_ps_quote(message)}, {_ps_quote(title)}, 'OK', 'Information'); "
-            "$f.Dispose()"
-        )
-        subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        try:
+            # MB_OK (0x00) | MB_ICONINFORMATION (0x40)
+            _win_msgbox(title, message, 0x40)
+        except Exception:
+            pass
 
 
 def safe_extract(archive: Path, dest: Path) -> list[str]:
@@ -273,163 +262,305 @@ def build_windows_apply_script(
     my_pid: int,
     parent_pid: int,
 ) -> str:
-    ver = new_version.strip()
-    relaunch_str = str(relaunch) if relaunch else ""
-    return (
-        "$ErrorActionPreference = 'Continue'\r\n"
-        f"$workDir = {_ps_quote(str(work_dir))}\r\n"
-        f"$staging = {_ps_quote(str(staging))}\r\n"
-        f"$root = {_ps_quote(str(root))}\r\n"
-        f"$newVer = {_ps_quote(ver)}\r\n"
-        f"$relaunch = {_ps_quote(relaunch_str)}\r\n"
-        f"$waitPids = @({my_pid}, {parent_pid})\r\n"
-        "$workSub = Join-Path $root 'work'\r\n"
-        "[void][System.IO.Directory]::CreateDirectory($workSub)\r\n"
-        "$logFile = Join-Path $workSub 'updater.log'\r\n"
-        "function Write-UpdLog([string]$line) { try { [System.IO.File]::AppendAllText($logFile, \"$line`r`n\", (New-Object System.Text.UTF8Encoding($false))) } catch {} }\r\n"
-        "[System.IO.File]::WriteAllText($logFile, \"[updater] applying $newVer from '$staging' to '$root' (waiting on PIDs $($waitPids -join ','))`r`n\", (New-Object System.Text.UTF8Encoding($false)))\r\n"
-        "for ($i = 0; $i -lt 40; $i++) {\r\n"
-        "  $alive = $false\r\n"
-        "  foreach ($p in $waitPids) {\r\n"
-        "    if ($p -gt 0 -and (Get-Process -Id $p -ErrorAction SilentlyContinue)) { $alive = $true }\r\n"
-        "  }\r\n"
-        "  if (Get-Process -Name 'RBO EX3' -ErrorAction SilentlyContinue) { $alive = $true }\r\n"
-        "  if (-not $alive) { break }\r\n"
-        "  Start-Sleep -Milliseconds 500\r\n"
-        "}\r\n"
-        "Start-Sleep -Milliseconds 400\r\n"
-        "Get-ChildItem -LiteralPath $root -Filter '*.updold' -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }\r\n"
-        "$stagingNorm = (Get-Item -LiteralPath $staging).FullName.TrimEnd('\\', '/')\r\n"
-        "$failed = New-Object System.Collections.Generic.List[string]\r\n"
-        "$copied = 0\r\n"
-        "$files = Get-ChildItem -LiteralPath $stagingNorm -File -Recurse -Force\r\n"
-        "Write-UpdLog \"[updater] stagingNorm='$stagingNorm' files=$($files.Count)\"\r\n"
-        "foreach ($f in $files) {\r\n"
-        "  $rel = $f.FullName.Substring($stagingNorm.Length).TrimStart('\\', '/')\r\n"
-        "  if ($rel -ieq 'VERSION') { continue }\r\n"
-        "  $dst = Join-Path $root $rel\r\n"
-        "  $dir = Split-Path -Parent $dst\r\n"
-        "  if ($dir -and -not (Test-Path -LiteralPath $dir)) {\r\n"
-        "    [void][System.IO.Directory]::CreateDirectory($dir)\r\n"
-        "  }\r\n"
-        "  $ok = $false\r\n"
-        "  $lastErr = ''\r\n"
-        "  for ($t = 1; $t -le 15; $t++) {\r\n"
-        "    try {\r\n"
-        "      [System.IO.File]::Copy($f.FullName, $dst, $true)\r\n"
-        "      $ok = $true\r\n"
-        "      break\r\n"
-        "    } catch {\r\n"
-        "      $lastErr = $_.Exception.Message\r\n"
-        "      if ($t -eq 4 -and (Test-Path -LiteralPath $dst)) {\r\n"
-        "        try {\r\n"
-        "          $old = \"$dst.updold\"\r\n"
-        "          if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }\r\n"
-        "          [System.IO.File]::Move($dst, $old)\r\n"
-        "          [System.IO.File]::Copy($f.FullName, $dst, $true)\r\n"
-        "          $ok = $true\r\n"
-        "          break\r\n"
-        "        } catch {\r\n"
-        "          $lastErr = $_.Exception.Message\r\n"
-        "        }\r\n"
-        "      }\r\n"
-        "      Start-Sleep -Milliseconds 350\r\n"
-        "    }\r\n"
-        "  }\r\n"
-        "  if ($ok) {\r\n"
-        "    $copied++\r\n"
-        "  } else {\r\n"
-        "    $failed.Add(\"$rel ($lastErr)\")\r\n"
-        "    Write-UpdLog \"[updater] FAILED $rel : $lastErr\"\r\n"
-        "  }\r\n"
-        "}\r\n"
-        "Write-UpdLog \"[updater] copied=$copied failed=$($failed.Count)\"\r\n"
-        "if ($failed.Count -eq 0 -and $copied -gt 0) {\r\n"
-        "  [System.IO.File]::WriteAllText((Join-Path $root 'VERSION'), \"$newVer`n\", (New-Object System.Text.UTF8Encoding($false)))\r\n"
-        "  Write-UpdLog \"[updater] wrote VERSION=$newVer\"\r\n"
-        "} else {\r\n"
-        "  try {\r\n"
-        "    Add-Type -AssemblyName System.Windows.Forms\r\n"
-        "    $firstErr = if ($failed.Count -gt 0) { $failed[0] } else { 'No files were copied.' }\r\n"
-        "    $msg = \"RBO EX3 could not finish updating to $newVer ($($failed.Count) file(s) blocked).`r`n`r`n$firstErr`r`n`r`nClose any other RBO EX3 windows and make sure the game folder is writable (see work\\updater.log).\"\r\n"
-        "    $form = New-Object System.Windows.Forms.Form; $form.TopMost = $true; $form.StartPosition = 'CenterScreen'\r\n"
-        "    [void][System.Windows.Forms.MessageBox]::Show($form, $msg, 'RBO EX3 — Update Failed', 'OK', 'Warning')\r\n"
-        "    $form.Dispose()\r\n"
-        "  } catch {}\r\n"
-        "}\r\n"
-        "Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue\r\n"
-        "if ($relaunch -and (Test-Path -LiteralPath $relaunch)) {\r\n"
-        "  $env:RBO_SKIP_UPDATE = '1'\r\n"
-        "  for ($try = 1; $try -le 3; $try++) {\r\n"
-        "    if (Get-Process -Name 'RBO EX3' -ErrorAction SilentlyContinue) {\r\n"
-        "      Write-UpdLog \"[updater] RBO EX3 already running; skipping duplicate launch\"\r\n"
-        "      break\r\n"
-        "    }\r\n"
-        "    Start-Sleep -Milliseconds (500 * $try)\r\n"
-        "    try {\r\n"
-        "      Write-UpdLog \"[updater] relaunch attempt $try : $relaunch\"\r\n"
-        "      Start-Process -FilePath $relaunch -WorkingDirectory $root -ErrorAction Stop\r\n"
-        "      Write-UpdLog \"[updater] relaunch started\"\r\n"
-        "      break\r\n"
-        "    } catch {\r\n"
-        "      Write-UpdLog \"[updater] relaunch attempt $try failed: $_\"\r\n"
-        "    }\r\n"
-        "  }\r\n"
-        "}\r\n"
-        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
-    )
+    """Generate a self-contained detached Python updater helper for Windows.
+
+    Avoids PowerShell (`powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File %TEMP%\\...ps1`),
+    which Windows Defender / third-party AV / Group Policy frequently block silently.
+    """
+    cfg = {
+        "work_dir": str(work_dir),
+        "staging": str(staging),
+        "root": str(root),
+        "new_ver": new_version.strip(),
+        "relaunch": str(relaunch) if relaunch else "",
+        "wait_pids": [int(my_pid), int(parent_pid)],
+    }
+    cfg_json = json.dumps(cfg)
+    return f'''# -*- coding: utf-8 -*-
+import ctypes
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+CFG = json.loads({cfg_json!r})
+WORK_DIR = Path(CFG["work_dir"])
+STAGING = Path(CFG["staging"])
+ROOT = Path(CFG["root"])
+NEW_VER = CFG["new_ver"]
+RELAUNCH = CFG["relaunch"]
+WAIT_PIDS = [p for p in CFG["wait_pids"] if p and p > 0 and p != os.getpid()]
+LOG_FILE = ROOT / "work" / "updater.log"
+
+
+def log(line: str) -> None:
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\\n")
+    except Exception:
+        pass
+
+
+def msgbox(title: str, text: str, flags: int = 0x30) -> None:
+    try:
+        if os.name == "nt":
+            ctypes.windll.user32.MessageBoxW(None, text, title, flags | 0x50000)
+    except Exception:
+        pass
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    try:
+        kernel32 = ctypes.windll.kernel32
+        h = kernel32.OpenProcess(0x00100000, False, int(pid))
+        if not h:
+            return False
+        try:
+            res = kernel32.WaitForSingleObject(h, 0)
+            return res == 0x00000102
+        finally:
+            kernel32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def exe_running(exe_name: str) -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        kernel32 = ctypes.windll.kernel32
+        snap = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)
+        if snap in (0, -1, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFF):
+            return False
+        try:
+            class PROCESSENTRY32W(ctypes.Structure):
+                _fields_ = [
+                    ("dwSize", ctypes.c_uint32),
+                    ("cntUsage", ctypes.c_uint32),
+                    ("th32ProcessID", ctypes.c_uint32),
+                    ("th32DefaultHeapID", ctypes.c_void_p),
+                    ("th32ModuleID", ctypes.c_uint32),
+                    ("cntThreads", ctypes.c_uint32),
+                    ("th32ParentProcessID", ctypes.c_uint32),
+                    ("pcPriClassBase", ctypes.c_long),
+                    ("dwFlags", ctypes.c_uint32),
+                    ("szExeFile", ctypes.c_wchar * 260),
+                ]
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            target = exe_name.lower()
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(pe))
+            while ok:
+                if pe.szExeFile.lower() == target:
+                    return True
+                ok = kernel32.Process32NextW(snap, ctypes.byref(pe))
+            return False
+        finally:
+            kernel32.CloseHandle(snap)
+    except Exception:
+        return False
+
+
+def main() -> int:
+    log(f"[updater] Python helper pid={{os.getpid()}} applying {{NEW_VER}} from '{{STAGING}}' to '{{ROOT}}' (waiting on PIDs {{WAIT_PIDS}})")
+    for _ in range(40):
+        alive = any(pid_alive(p) for p in WAIT_PIDS)
+        if not alive and exe_running("RBO EX3.exe"):
+            alive = True
+        if not alive:
+            break
+        time.sleep(0.5)
+    time.sleep(0.4)
+
+    for old in ROOT.rglob("*.updold"):
+        try:
+            if old.is_file():
+                old.unlink()
+        except Exception:
+            pass
+
+    files = [p for p in sorted(STAGING.rglob("*")) if p.is_file()]
+    log(f"[updater] staging='{{STAGING}}' files={{len(files)}}")
+    copied = 0
+    failed = []
+    for src in files:
+        rel = src.relative_to(STAGING)
+        if rel.as_posix().lower() == "version":
+            continue
+        dst = ROOT / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        ok = False
+        last_err = ""
+        for attempt in range(1, 16):
+            try:
+                shutil.copy2(src, dst)
+                ok = True
+                break
+            except Exception as exc:
+                last_err = str(exc)
+                if attempt == 4 and dst.exists():
+                    try:
+                        backup = dst.with_name(dst.name + ".updold")
+                        if backup.exists():
+                            try:
+                                backup.unlink()
+                            except Exception:
+                                pass
+                        dst.replace(backup)
+                        shutil.copy2(src, dst)
+                        ok = True
+                        break
+                    except Exception as exc2:
+                        last_err = str(exc2)
+                time.sleep(0.35)
+        if ok:
+            copied += 1
+        else:
+            failed.append(f"{{rel.as_posix()}} ({{last_err}})")
+            log(f"[updater] FAILED {{rel.as_posix()}} : {{last_err}}")
+
+    log(f"[updater] copied={{copied}} failed={{len(failed)}}")
+    if not failed and copied > 0:
+        (ROOT / "VERSION").write_text(NEW_VER + "\\n", encoding="utf-8")
+        log(f"[updater] wrote VERSION={{NEW_VER}}")
+    else:
+        first_err = failed[0] if failed else "No files were copied."
+        msg = (
+            f"RBO EX3 could not finish updating to {{NEW_VER}} ({{len(failed)}} file(s) blocked).\\r\\n\\r\\n"
+            f"{{first_err}}\\r\\n\\r\\n"
+            "Close any other RBO EX3 windows and make sure the game folder is writable (see work\\\\updater.log)."
+        )
+        msgbox("RBO EX3 - Update Failed", msg, 0x30)
+
+    shutil.rmtree(WORK_DIR, ignore_errors=True)
+
+    if RELAUNCH and Path(RELAUNCH).is_file():
+        env = os.environ.copy()
+        env["RBO_SKIP_UPDATE"] = "1"
+        for attempt in range(1, 4):
+            if exe_running("RBO EX3.exe"):
+                log("[updater] RBO EX3 already running; skipping duplicate launch")
+                break
+            time.sleep(0.5 * attempt)
+            try:
+                log(f"[updater] relaunch attempt {{attempt}} : {{RELAUNCH}}")
+                if os.name == "nt":
+                    subprocess.Popen(
+                        [RELAUNCH],
+                        cwd=str(ROOT),
+                        env=env,
+                        close_fds=True,
+                        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
+                        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                    )
+                else:
+                    subprocess.Popen([RELAUNCH], cwd=str(ROOT), env=env, close_fds=True)
+                log("[updater] relaunch started")
+                break
+            except Exception as exc:
+                log(f"[updater] relaunch attempt {{attempt}} failed: {{exc}}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        rc = main()
+    except Exception:
+        log("[updater] FATAL helper exception:\\n" + traceback.format_exc())
+        msgbox("RBO EX3 - Update Failed", "Updater encountered an error. See work\\\\updater.log.", 0x10)
+        rc = 1
+    try:
+        os.remove(__file__)
+    except Exception:
+        pass
+    raise SystemExit(rc)
+'''
+
+
+def _windows_python_helper_exe() -> str:
+    exe = Path(sys.executable)
+    if exe.name.lower() == "python.exe":
+        pyw = exe.with_name("pythonw.exe")
+        if pyw.is_file():
+            return str(pyw)
+    return str(exe)
 
 
 def spawn_windows_apply(work_dir: Path, staging: Path, root: Path, new_version: str, relaunch: str | None) -> None:
     work_dir = work_dir.resolve()
     staging = staging.resolve()
     root = root.resolve()
-    helper = Path(tempfile.gettempdir()).resolve() / f"rbo-ex3-apply-{os.getpid()}.ps1"
+    helper = Path(tempfile.gettempdir()).resolve() / f"rbo-ex3-apply-{os.getpid()}.py"
     my_pid = os.getpid()
     parent_pid = os.getppid() if hasattr(os, "getppid") else 0
     script = build_windows_apply_script(work_dir, staging, root, new_version, relaunch, my_pid, parent_pid)
-    helper.write_text(script, encoding="utf-8-sig")
+    helper.write_text(script, encoding="utf-8")
+    py_exe = _windows_python_helper_exe()
+    log_path = root / "work" / "updater.log"
     try:
-        (root / "work").mkdir(parents=True, exist_ok=True)
-        (root / "work" / "updater.log").write_text(
-            f"[updater] spawning PowerShell helper '{helper}' for {new_version} (root='{root}', staging='{staging}', relaunch='{relaunch or ''}')\n",
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            f"[updater] spawning Python helper '{helper}' via '{py_exe}' for {new_version} (root='{root}', staging='{staging}', relaunch='{relaunch or ''}')\n",
             encoding="utf-8",
         )
     except Exception:
         pass
-    cmd = [
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-File",
-        str(helper),
-    ]
-    base_flags = (
-        getattr(subprocess, "DETACHED_PROCESS", 0)
-        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    )
+    cmd = [py_exe, str(helper)]
+    use_pyw = Path(py_exe).name.lower() == "pythonw.exe"
+    if use_pyw:
+        base_flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+    else:
+        base_flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
     breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    err_fp = None
     try:
-        subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=base_flags | breakaway,
-            close_fds=True,
-        )
-    except OSError:
-        subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=base_flags,
-            close_fds=True,
-        )
+        err_fp = log_path.open("ab")
+    except Exception:
+        err_fp = None
+    try:
+        try:
+            subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=err_fp if err_fp is not None else subprocess.DEVNULL,
+                creationflags=base_flags | breakaway,
+                close_fds=True,
+            )
+        except OSError:
+            subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=err_fp if err_fp is not None else subprocess.DEVNULL,
+                creationflags=base_flags,
+                close_fds=True,
+            )
+    finally:
+        if err_fp is not None:
+            try:
+                err_fp.close()
+            except Exception:
+                pass
 
 
 def run(args: argparse.Namespace) -> int:
