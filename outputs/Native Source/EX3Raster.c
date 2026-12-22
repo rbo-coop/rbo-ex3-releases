@@ -349,6 +349,15 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
         int top=fmaxf(y0,ceilf(fminf(a0.y,end.y)-.5f)),bot=fminf(y1,ceilf(fmaxf(a0.y,end.y)-.5f));
         if(l>=r||top>=bot)return 0;
         // Fast path for 1x1 solid color quads (area wipes, dark fades, HUD backings, flashes).
+        if(tw==1 && th==1 && blend==6 && mode==9 && !zfunc && mask){
+            int ca=d255(tex[3]*(a0.color>>24));
+            if(test && ca<ref)return 0;
+            for(int y=top;y<bot;y++){
+                uint8_t *mr=mask+width*(y-y0);
+                for(int x=l;x<r;x++)mr[x]-=(uint8_t)(mr[x]!=0);
+            }
+            return 0;
+        }
         if(tw==1 && th==1 && !mode && !test && !zfunc){
             int ca=d255(tex[3]*(a0.color>>24));
             if(blend==6 || (!ca && blend<=2))return 0;
@@ -532,27 +541,44 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
         }
         float vv=a0.v+dv*(top+.5f-a0.y);
         if(simple && blend<2 && untinted){
+            int prev_ty=-1, prev_state=0;
+            uint32_t *prev_drow32=NULL;
+            size_t rowBytes=(size_t)(r-l)*4;
             for(int y=top;y<bot;y++,vv+=dv){
                 float t=(float)th*vv;
                 int ty=t<0?0:(t>=(float)(th-1)?th-1:(int)t);
+                uint32_t *drow32=(uint32_t *)(dst+4*width*y);
+                if(ty==prev_ty){
+                    if(prev_state==1)continue;
+                    if(prev_state==2){
+                        __builtin_memcpy(drow32+l,prev_drow32+l,rowBytes);
+                        pixels=1;
+                        continue;
+                    }
+                }
                 const uint8_t *row=tex+4*ty*tw;
-                uint8_t *drow=dst+4*width*y;
+                int any_drawn=0, all_opaque=1;
                 for(int x=l;x<r;x++){
                     const uint8_t *s=row+col[x];
                     uint32_t px; __builtin_memcpy(&px,s,4);
                     uint32_t a=px>>24;
-                    if(!a)continue;
-                    uint8_t *d=drow+4*x;
-                    if(a==255){__builtin_memcpy(d,&px,4);}
+                    if(!a){all_opaque=0;continue;}
+                    any_drawn=1;
+                    if(a==255){drow32[x]=px;}
                     else{
+                        all_opaque=0;
+                        uint8_t *d=(uint8_t *)(drow32+x);
                         int ia=255-(int)a;
                         d[0]=d255(s[0]*(int)a+d[0]*ia+127);
                         d[1]=d255(s[1]*(int)a+d[1]*ia+127);
                         d[2]=d255(s[2]*(int)a+d[2]*ia+127);
                         d[3]=255;
                     }
-                    pixels++;
                 }
+                if(any_drawn)pixels=1;
+                prev_ty=ty;
+                prev_drow32=drow32;
+                prev_state=!any_drawn?1:(all_opaque?2:0);
             }
             return pixels;
         }
@@ -629,6 +655,67 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                         d[2]=d255(d255(s[2]*c2)*alpha+d[2]*ia+127);
                         d[3]=255;
                         pixels++;
+                    }
+                }
+            }
+            return pixels;
+        }
+        if(!test && !zfunc && (mode==3 || mode==4) && blend<2 && mask){
+            for(int y=top;y<bot;y++,vv+=dv){
+                float t=(float)th*vv;
+                int ty=t<0?0:(t>=(float)(th-1)?th-1:(int)t);
+                const uint8_t *row=tex+4*ty*tw;
+                uint8_t *drow=dst+4*width*y;
+                const uint8_t *mr=mask+width*(y-y0);
+                if(untinted){
+                    for(int x=l;x<r;x++){
+                        if(mr[x]!=255)continue;
+                        const uint8_t *s=row+col[x];
+                        uint32_t px; __builtin_memcpy(&px,s,4);
+                        uint32_t a=px>>24;
+                        if(!a)continue;
+                        uint8_t *d=drow+4*x;
+                        if(a==255){__builtin_memcpy(d,&px,4);}
+                        else{
+                            int ia=255-(int)a;
+                            d[0]=d255(s[0]*(int)a+d[0]*ia+127);
+                            d[1]=d255(s[1]*(int)a+d[1]*ia+127);
+                            d[2]=d255(s[2]*(int)a+d[2]*ia+127);
+                            d[3]=255;
+                        }
+                        pixels=1;
+                    }
+                }else if(noRgbTint){
+                    for(int x=l;x<r;x++){
+                        if(mr[x]!=255)continue;
+                        const uint8_t *s=row+col[x];
+                        uint8_t sa=s[3];
+                        if(!sa)continue;
+                        int alpha=d255(sa*ca);
+                        if(!alpha)continue;
+                        int ia=255-alpha;
+                        uint8_t *d=drow+4*x;
+                        d[0]=d255(s[0]*alpha+d[0]*ia+127);
+                        d[1]=d255(s[1]*alpha+d[1]*ia+127);
+                        d[2]=d255(s[2]*alpha+d[2]*ia+127);
+                        d[3]=255;
+                        pixels=1;
+                    }
+                }else{
+                    for(int x=l;x<r;x++){
+                        if(mr[x]!=255)continue;
+                        const uint8_t *s=row+col[x];
+                        uint8_t sa=s[3];
+                        if(!sa)continue;
+                        int alpha=d255(sa*ca);
+                        if(!alpha)continue;
+                        int ia=255-alpha;
+                        uint8_t *d=drow+4*x;
+                        d[0]=d255(d255(s[0]*c0)*alpha+d[0]*ia+127);
+                        d[1]=d255(d255(s[1]*c1)*alpha+d[1]*ia+127);
+                        d[2]=d255(d255(s[2]*c2)*alpha+d[2]*ia+127);
+                        d[3]=255;
+                        pixels=1;
                     }
                 }
             }
@@ -942,6 +1029,138 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
                     commitPixel(drow+4*x,filtered,tint,blend,al);
                     pixels++;
                 }
+            }else if((mode==3 || mode==4) && !test && !zfunc && !samp && blend<2 && mask){
+                const uint8_t *mr=mask+width*(y-y0);
+                float ut=uu*ftw, vt=vv*fth;
+                float twm=(float)(tw-1), thm=(float)(th-1);
+                int span=x1-x0;
+                float ut1=ut+dut*(float)(span-1), vt1=vt+dvt*(float)(span-1);
+                int inRange=(ut>=0.f && ut1>=0.f && ut<twm && ut1<twm && vt>=0.f && vt1>=0.f && vt<thm && vt1<thm);
+                if(inRange){
+                    int32_t ufx=(int32_t)(ut*65536.f), vfx=(int32_t)(vt*65536.f);
+                    int32_t dufx=(int32_t)(dut*65536.f), dvfx=(int32_t)(dvt*65536.f);
+                    if(untinted){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            if(mr[x]!=255)continue;
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint32_t px; __builtin_memcpy(&px,src,4);
+                            uint32_t al=px>>24;
+                            if(!al)continue;
+                            uint8_t *d=drow+4*x;
+                            if(al==255){__builtin_memcpy(d,&px,4);}
+                            else{
+                                int ia=255-(int)al;
+                                d[0]=d255(src[0]*(int)al+d[0]*ia+127);
+                                d[1]=d255(src[1]*(int)al+d[1]*ia+127);
+                                d[2]=d255(src[2]*(int)al+d[2]*ia+127);
+                                d[3]=255;
+                            }
+                            pixels=1;
+                        }
+                    }else if(noRgbTint){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            if(mr[x]!=255)continue;
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=d255(sa*ca);
+                            if(!alpha)continue;
+                            int ia=255-alpha;
+                            uint8_t *d=drow+4*x;
+                            d[0]=d255(src[0]*alpha+d[0]*ia+127);
+                            d[1]=d255(src[1]*alpha+d[1]*ia+127);
+                            d[2]=d255(src[2]*alpha+d[2]*ia+127);
+                            d[3]=255;
+                            pixels=1;
+                        }
+                    }else{
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx){
+                            if(mr[x]!=255)continue;
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=d255(sa*ca);
+                            if(!alpha)continue;
+                            int ia=255-alpha;
+                            uint8_t *d=drow+4*x;
+                            d[0]=d255(d255(src[0]*c0)*alpha+d[0]*ia+127);
+                            d[1]=d255(d255(src[1]*c1)*alpha+d[1]*ia+127);
+                            d[2]=d255(d255(src[2]*c2)*alpha+d[2]*ia+127);
+                            d[3]=255;
+                            pixels=1;
+                        }
+                    }
+                }else{
+                    for(int x=x0;x<x1;x++,ut+=dut,vt+=dvt){
+                        if(mr[x]!=255)continue;
+                        int tx=(int)(ut<0.f?0.f:(ut>twm?twm:ut));
+                        int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
+                        const uint8_t *src=tex+4*(ty*tw+tx);
+                        uint8_t sa=src[3];
+                        if(!sa)continue;
+                        int alpha=untinted?(int)sa:d255(sa*ca);
+                        if(!alpha)continue;
+                        commitPixel(drow+4*x,src,tint,blend,alpha);
+                        pixels=1;
+                    }
+                }
+            }else if(zfunc==2 && !mode && !samp && blend<2 && zbuf){
+                float *zrow=zbuf+width*(y-y0);
+                float zz=a.z+s*bz+v*cz;
+                float ut=uu*ftw, vt=vv*fth;
+                float twm=(float)(tw-1), thm=(float)(th-1);
+                int span=x1-x0;
+                float ut1=ut+dut*(float)(span-1), vt1=vt+dvt*(float)(span-1);
+                int inRange=(ut>=0.f && ut1>=0.f && ut<twm && ut1<twm && vt>=0.f && vt1>=0.f && vt<thm && vt1<thm);
+                int blackTint=((tint&0x00ffffffu)==0);
+                if(inRange){
+                    int32_t ufx=(int32_t)(ut*65536.f), vfx=(int32_t)(vt*65536.f);
+                    int32_t dufx=(int32_t)(dut*65536.f), dvfx=(int32_t)(dvt*65536.f);
+                    if(blackTint){
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx,zz+=dz){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=d255(sa*ca);
+                            if((test && alpha<ref) || !alpha)continue;
+                            if(!(zz<zrow[x]))continue;
+                            zrow[x]=zz;
+                            int ia=255-alpha;
+                            uint8_t *d=drow+4*x;
+                            d[0]=d255(d[0]*ia+127);
+                            d[1]=d255(d[1]*ia+127);
+                            d[2]=d255(d[2]*ia+127);
+                            d[3]=255;
+                            pixels=1;
+                        }
+                    }else{
+                        for(int x=x0;x<x1;x++,ufx+=dufx,vfx+=dvfx,zz+=dz){
+                            const uint8_t *src=tex+4*((vfx>>16)*tw+(ufx>>16));
+                            uint8_t sa=src[3];
+                            if(!sa)continue;
+                            int alpha=untinted?(int)sa:d255(sa*ca);
+                            if((test && alpha<ref) || !alpha)continue;
+                            if(!(zz<zrow[x]))continue;
+                            zrow[x]=zz;
+                            commitPixel(drow+4*x,src,tint,blend,alpha);
+                            pixels=1;
+                        }
+                    }
+                }else{
+                    for(int x=x0;x<x1;x++,ut+=dut,vt+=dvt,zz+=dz){
+                        int tx=(int)(ut<0.f?0.f:(ut>twm?twm:ut));
+                        int ty=(int)(vt<0.f?0.f:(vt>thm?thm:vt));
+                        const uint8_t *src=tex+4*(ty*tw+tx);
+                        uint8_t sa=src[3];
+                        if(!sa)continue;
+                        int alpha=untinted?(int)sa:d255(sa*ca);
+                        if((test && alpha<ref) || !alpha)continue;
+                        if(!(zz<zrow[x]))continue;
+                        zrow[x]=zz;
+                        commitPixel(drow+4*x,src,tint,blend,alpha);
+                        pixels=1;
+                    }
+                }
             }else{
                 float zz=a.z+s*bz+v*cz;
                 for(int x=x0;x<x1;x++,uu+=du,vv+=dv_s,zz+=dz){
@@ -978,23 +1197,23 @@ static int drawBand(int width,int y0,int y1,uint8_t *dst,const uint8_t *tex,int 
 #endif
 typedef struct {const uint8_t *tex; int w,h; Vertex q[4];} Strip;
 typedef struct {uint8_t b0,b1;} BandRange;
-typedef struct {uint8_t *dst; const Strip *items; const BandRange *ranges; int n; int counts[16]; int scale; int clear;} Frame;
+typedef struct {uint8_t *dst; const Strip *items; const BandRange *ranges; int n; int counts[32]; int scale; int clear;} Frame;
 // Each worker owns disjoint scanlines. Preserve the game's compositing order.
-static int lineBand(int width,const Strip *s,int y0,uint8_t *dst,uint8_t *mask){
+static int lineBand(int width,const Strip *s,int y0,int bandH,int sh,uint8_t *dst,uint8_t *mask){
     Vertex a=s->q[0],b=s->q[1];
     if(!(fabsf(a.x)<1e6 && fabsf(b.x)<1e6 && fabsf(a.y)<1e6 && fabsf(b.y)<1e6))return 0;
     double dx=b.x-a.x,dy=b.y-a.y;
     int steps=(int)ceil(fmax(fabs(dx),fabs(dy)));
     double lo=0,hi=1;
     clip(dx,a.x+.5,&lo,&hi);clip(-dx,width-.5-a.x,&lo,&hi);
-    clip(dy,a.y-y0+.5,&lo,&hi);clip(-dy,y0+59.5-a.y,&lo,&hi);
+    clip(dy,a.y-y0+.5,&lo,&hi);clip(-dy,y0+(double)bandH-.5-a.y,&lo,&hi);
     if(hi<lo)return 0;
-    unsigned flags=s->h,mode=(flags>>20)&15,blend=(flags>>16)&7;
+    unsigned flags=(unsigned)sh,mode=(flags>>20)&15,blend=(flags>>16)&7;
     int wrote=0;
     for(int k=ceil(lo*steps);k<=hi*steps;k++){
         double t=steps?(double)k/steps:0;
         int x=floor(a.x+dx*t+.5),y=floor(a.y+dy*t+.5);
-        if(x<0||x>=width||y<y0||y>=y0+60)continue;
+        if(x<0||x>=width||y<y0||y>=y0+bandH)continue;
         int alpha=(a.color>>24)*(1-t)+(b.color>>24)*t+.5;
         if((flags&(1<<19)) && alpha<(int)(flags>>24))continue;
         if(mode && !stencil(mode,mask+(y-y0)*width+x))continue;
@@ -1008,7 +1227,7 @@ static int lineBand(int width,const Strip *s,int y0,uint8_t *dst,uint8_t *mask){
     }
     return wrote;
 }
-static float g_zbuf[16][1280*60];
+static float g_zbuf[32][1280*30];
 static void clearZBand(float *zb,int n){
     for(int i=0;i<n;i++)zb[i]=1.0f;
 }
@@ -1017,24 +1236,41 @@ static void paint(void *context,size_t idx){
     int count=0;
     int scale=f->scale;
     int width=640*scale;
-    int band0=(int)(idx*60);
+    int bandH=(scale==2)?30:60;
+    int band0=(int)(idx*(size_t)bandH);
+    int bandPx=width*bandH;
     if(f->clear){
-        memset(f->dst+(size_t)band0*(size_t)width*4,0,(size_t)60*(size_t)width*4);
+        memset(f->dst+(size_t)band0*(size_t)width*4,0,(size_t)bandPx*4);
     }
-    uint8_t mask[1280*60];int initialized=0;
-    float *zb=g_zbuf[idx];int zinit=0;
+    uint8_t mask[1280*30];
+    // 0: logically all 255 (uninitialized), 1: memset(255) & uniform, 2: modified by mode 9.
+    int maskState=0;
+    float *zb=g_zbuf[idx];int zState=0;
     const BandRange *ranges=f->ranges;
-    float uband0=scale==2?band0*0.5f:(float)band0, uband1=scale==2?(band0+60)*0.5f:(float)(band0+60);
+    float uband0=scale==2?band0*0.5f:(float)band0, uband1=scale==2?(band0+bandH)*0.5f:(float)(band0+bandH);
     for(int j=0;j<f->n;j++){
         if(ranges){
             uint8_t rb0=ranges[j].b0;
             if((uint8_t)idx<rb0 || (uint8_t)idx>ranges[j].b1)continue;
         }
         const Strip *s=f->items+j;
-        if(s->w==-1){memset(mask,255,sizeof mask);initialized=1;continue;}
-        if(s->w==-2){clearZBand(zb,width*60);zinit=1;continue;}
-        if(!initialized && ((s->h>>20)&15)){memset(mask,255,sizeof mask);initialized=1;}
-        if(!zinit && s->w>0 && ((s->w>>19)&15)){clearZBand(zb,width*60);zinit=1;}
+        if(s->w==-1){if(maskState==2)maskState=0;continue;}
+        if(s->w==-2){zState=0;continue;}
+        int sh=s->h;
+        int smode=(sh>>20)&15;
+        if(smode){
+            if(maskState<2){
+                if(smode==1 || smode==2 || smode==5 || smode==6)continue;
+                if(smode==9){
+                    if(maskState==0)memset(mask,255,(size_t)bandPx);
+                    maskState=2;
+                }else{
+                    // All stencil cells in this band are 255: EQUAL(3/4) and default always pass.
+                    sh&=~(15<<20);
+                }
+            }
+        }
+        if(!zState && s->w>0 && ((s->w>>19)&15)){clearZBand(zb,bandPx);zState=1;}
         if(s->w==0){
             if(!ranges){
                 float top=fminf(s->q[0].y,s->q[1].y), bot=fmaxf(s->q[0].y,s->q[1].y);
@@ -1047,7 +1283,7 @@ static void paint(void *context,size_t idx){
                 scaled.q[1].x*=2.f; scaled.q[1].y*=2.f;
                 s=&scaled;
             }
-            count+=lineBand(width,s,band0,f->dst,mask);
+            count+=lineBand(width,s,band0,bandH,sh,f->dst,mask);
             continue;
         }
         if(!ranges){
@@ -1065,7 +1301,7 @@ static void paint(void *context,size_t idx){
             scaled.q[3].x*=2.f; scaled.q[3].y*=2.f;
             s=&scaled;
         }
-        count+=drawBand(width,band0,band0+60,f->dst,s->tex,s->w,s->h,s->q,mask,zb)>0;
+        count+=drawBand(width,band0,band0+bandH,f->dst,s->tex,s->w,sh,s->q,mask,zb)>0;
     }
     f->counts[idx]=count;
 }
@@ -1233,7 +1469,7 @@ EX3_EXPORT int paintNode(uint8_t *dst,const uint8_t *node,int nodeBytes,const ui
 static volatile LONG g_win_next_band;
 static int g_win_nbands;
 static Frame *g_win_frame;
-static PTP_WORK g_win_works[15];
+static PTP_WORK g_win_works[31];
 static int g_win_workers = 0;
 static int g_win_pool_ready = 0;
 static void CALLBACK winPaint(PTP_CALLBACK_INSTANCE inst, PVOID ctx, PTP_WORK work) {
@@ -1284,10 +1520,10 @@ static void *posixWorker(void *arg) {
 static BandRange g_ranges[8192];
 static int drawScaled(uint8_t *dst,const Strip *items,int n,int scale,int clear){
     prepare();
-    int nbands=8*scale;
+    int nbands=(scale==2)?32:8;
     const BandRange *ranges=NULL;
     if(n>0 && n<=8192){
-        float invH=(scale==2)?(1.f/30.f):(1.f/60.f);
+        float invH=(scale==2)?(1.f/15.f):(1.f/60.f);
         int maxB=nbands-1;
         for(int j=0;j<n;j++){
             const Strip *s=items+j;
@@ -1314,7 +1550,7 @@ static int drawScaled(uint8_t *dst,const Strip *items,int n,int scale,int clear)
         SYSTEM_INFO si; GetSystemInfo(&si);
         int ncpu=(int)si.dwNumberOfProcessors;
         g_win_workers=ncpu>1?(ncpu-1):0;
-        if(g_win_workers>15)g_win_workers=15;
+        if(g_win_workers>31)g_win_workers=31;
         for(int i=0;i<g_win_workers;i++){
             g_win_works[i]=CreateThreadpoolWork(winPaint,NULL,NULL);
         }

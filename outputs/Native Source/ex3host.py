@@ -5646,6 +5646,10 @@ if __name__=='__main__':
     _hud_card_meta.clear()
     pause_footer=ex3ui.guide.pause_footer()
     pause_cache=ex3ui.SceneCache(8)
+    pause_bg_key=None
+    pause_bg_raw=None
+    pause_comp_key=None
+    pause_comp_buf=None
     guide_slot=None
     guide_scroll=0
     guide_show_all=False
@@ -5782,42 +5786,63 @@ if __name__=='__main__':
      # that wipe into a jump. Both simulation ticks above still run.
      fading=not testing_live and read(0x255fa28)[0]
      part_change=len(scene_submissions)!=submitted
+     paused=read(0x2563c18)[0]
+     if not paused:
+      pause_bg_key=None;pause_bg_raw=None;pause_comp_key=None;pause_comp_buf=None
      if area_test:draw_due=n%120==0 or 7800<=n<9000
      elif fps120:
       if render_120 and ema_tick+ema_draw>0.0080:render_120=False
       elif not render_120 and ema_tick+ema_draw<0.0068:render_120=True
       draw_due=render_120 or (n&1)==0
      else:draw_due=True  # A late wakeup must not discard the next combat frame.
-     if read(0x2563c18)[0] or fading or part_change or draw_due:
+     pause_dirty=False
+     if paused and not testing_live:
+      pstate=read(0xbc7af8)[0]
+      pcur=read(0xbc7b08)[0]
+      is_ar=bool(call(0x433fb0))
+      _pscale=window.battleScale() if interactive else 1
+      _pbg_key=(_pscale,ui_style,_battle_fps[0],pstate if ui_style!='modern' else 0,pcur if ui_style!='modern' else 0)
+      _pcomp_key=(_pbg_key,pstate,pcur,is_ar)
+      pause_dirty=(_pcomp_key!=pause_comp_key)
+     if pause_dirty or fading or part_change or draw_due:
       shown+=1
       fps_cnt+=1
       _now_fps=time.monotonic()
       if _now_fps-fps_t0>=0.5:
        sync_native_fps(int(round(fps_cnt/(_now_fps-fps_t0))),tgt_fps)
        fps_t0=_now_fps;fps_cnt=0
-      paused=read(0x2563c18)[0]
+       if paused and not testing_live:
+        _pbg_key=(_pscale,ui_style,_battle_fps[0],pstate if ui_style!='modern' else 0,pcur if ui_style!='modern' else 0)
+        _pcomp_key=(_pbg_key,pstate,pcur,is_ar)
       if interactive and _set_battle_state:
        _hud_alpha=(read(0x2569798)[0]*read(0x256b924)[0])//255
        _live_combat=(not paused and not fading and not read(0xadeafc)[0] and not read(0xadff7c)[0] and _hud_alpha>0 and read(0x4b7e48)[0]<=9900)
        _set_battle_state(1 if _live_combat else 0)
       scale=window.battleScale() if interactive else 1
       draw_t0=time.perf_counter()
-      buf,count=battle_frame(scale)
       if paused and not testing_live:
-       pstate=read(0xbc7af8)[0]
-       pcur=read(0xbc7b08)[0]
-       is_ar=bool(call(0x433fb0))
-       if ui_style=='modern':
-        pscene=pause_cache.get(('m',pstate,pcur,is_ar,ui_style),lambda:ex3ui.pause.paint(pstate,pcur,is_arena=is_ar,ui_style=ui_style))
-       else:
-        pscene=pause_cache.get(('o',ui_style),lambda:ex3ui.pause.original_footer(ui_style))
-       image=ex3ui.present(bytearray(buf.raw),pscene,scale=scale)
-       buf=(c.c_char*len(image)).from_buffer(image)
+       if _pbg_key!=pause_bg_key or pause_bg_raw is None:
+        _pbuf,count=battle_frame(scale)
+        pause_bg_raw=_pbuf.raw
+        pause_bg_key=_pbg_key
+        pause_comp_key=None
+       if _pcomp_key!=pause_comp_key or pause_comp_buf is None:
+        if ui_style=='modern':
+         pscene=pause_cache.get(('m',pstate,pcur,is_ar,ui_style),lambda:ex3ui.pause.paint(pstate,pcur,is_arena=is_ar,ui_style=ui_style))
+        else:
+         pscene=pause_cache.get(('o',ui_style),lambda:ex3ui.pause.original_footer(ui_style))
+        image=ex3ui.present(bytearray(pause_bg_raw),pscene,scale=scale)
+        pause_comp_buf=(c.c_char*len(image)).from_buffer(image)
+        pause_comp_key=_pcomp_key
+       buf=pause_comp_buf
+      else:
+       buf,count=battle_frame(scale)
       if not testing_live:
        # Submit combat as soon as it is rendered. The deadline below
        # still paces each pair of simulation ticks at 60 Hz.
        window.presentSized(buf,scale)
-       ema_draw=ema_draw*0.85+(time.perf_counter()-draw_t0)*0.15
+       if not paused:
+        ema_draw=ema_draw*0.85+(time.perf_counter()-draw_t0)*0.15
        if os.getenv("EX3_CLOCK_TEST") and n in (360,420,453,480,540,600,660,720,780):
         png(buf.raw,work/f"clock{n}.png")
       elif area_test:

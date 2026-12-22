@@ -588,6 +588,27 @@ static void paint_window(HDC screen_hdc) {
     GetClientRect(g_hwnd, &cr);
     int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
     if (cw <= 0 || ch <= 0) return;
+    double t = now_sec();
+    int show_fps = (g_fps_visible && g_fps_shown > 0);
+    EnterCriticalSection(&g_ui_cs);
+    int has_overlay = show_fps || g_party_status[0] ||
+        (g_toast[0] && t < g_toast_until) ||
+        g_chat_open || (g_chat_count > 0 && t < g_chat_until) ||
+        (g_invite_visible && g_invite_text[0]);
+    if (!has_overlay && g_fill && g_fb_ready && g_mem_dc) {
+        LeaveCriticalSection(&g_ui_cs);
+        int si = g_fb_scale - 1;
+        int sw = BASE_W * g_fb_scale, sh = BASE_H * g_fb_scale;
+        SelectObject(g_mem_dc, g_mem_bmp[si]);
+        SetStretchBltMode(screen_hdc, COLORONCOLOR);
+        if (cw == sw && ch == sh) {
+            BitBlt(screen_hdc, 0, 0, cw, ch, g_mem_dc, 0, 0, SRCCOPY);
+        } else {
+            StretchBlt(screen_hdc, 0, 0, cw, ch, g_mem_dc, 0, 0, sw, sh, SRCCOPY);
+        }
+        return;
+    }
+    LeaveCriticalSection(&g_ui_cs);
     ensure_backbuffer(screen_hdc, cw, ch);
     HDC hdc = (g_bb_dc && g_bb_bmp) ? g_bb_dc : screen_hdc;
     int dx = 0, dy = 0, dw = cw, dh = ch;
@@ -603,8 +624,8 @@ static void paint_window(HDC screen_hdc) {
         }
         if (dy > 0) {
             HBRUSH blk = (HBRUSH)GetStockObject(BLACK_BRUSH);
-            RECT t = {0, 0, cw, dy}, b = {0, dy + dh, cw, ch};
-            FillRect(hdc, &t, blk); FillRect(hdc, &b, blk);
+            RECT t_rc = {0, 0, cw, dy}, b = {0, dy + dh, cw, ch};
+            FillRect(hdc, &t_rc, blk); FillRect(hdc, &b, blk);
         }
     }
     if (g_fb_ready && g_mem_dc) {
@@ -621,9 +642,7 @@ static void paint_window(HDC screen_hdc) {
         FillRect(hdc, &cr, (HBRUSH)GetStockObject(BLACK_BRUSH));
     }
 
-    double t = now_sec();
     /* FPS pill (top-left outside battle; in battle the HUD renders Modern/Original FPS in place) */
-    int show_fps = (g_fps_visible && g_fps_shown > 0);
     if (show_fps) {
         char fbuf[32];
         snprintf(fbuf, sizeof(fbuf), "%d FPS", g_fps_shown);
