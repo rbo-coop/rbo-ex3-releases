@@ -205,6 +205,8 @@ def heap_realloc(ptr,size,zero):
  heap_free(ptr)
  return fresh
 from functools import cache
+_PAC_ORDER=('DATA01.PAC','DATA02.PAC','ETC.PAC','CG.PAC','SE.PAC','BGM.PAC','BG01.PAC','BG02.PAC','Update01.PAC','Ex1Disc.PAC','E11Disc.PAC','Ex2Disc.PAC','Ex3Disc.pac')
+_PAC_RANK={arc.upper():idx for idx,arc in enumerate(_PAC_ORDER)}
 @cache
 def archive_index():
  """Read one PAC member. Loose files win. Later discs override earlier archives."""
@@ -212,9 +214,8 @@ def archive_index():
  index={}
  for f in game.rglob("*"):
   if f.is_file():index.setdefault(f.name.upper(),(f,0,f.stat().st_size,str(f)))
- order=['DATA01.PAC','DATA02.PAC','ETC.PAC','CG.PAC','SE.PAC','BGM.PAC','BG01.PAC','BG02.PAC','Update01.PAC','Ex1Disc.PAC','E11Disc.PAC','Ex2Disc.PAC','Ex3Disc.pac']
  members={}
- for arc in order:
+ for arc in _PAC_ORDER:
   path=game/arc
   if not path.exists():continue
   with path.open('rb') as f:
@@ -258,13 +259,14 @@ def derived_bytes(basename, data):
   alt=folder/(stem+'.EN.fob')
   if alt.is_file() and alt.stat().st_size==len(data):
    return alt.read_bytes()
- elif stem=='SWORDMAN_M' and ext=='.DAT' and len(data)>=0x45a64:
-  # Swordman M Tackle (act 94) hitboxes at 0x45974 & 0x459ec have bit 24 (0x01000000)
-  # set at +0x50, which suppresses EX3's native damage numbers and DMG/s tracking on
-  # Tackle's ram hits. Clear only bit 24 when the exact untouched records match.
+ elif stem=='SWORDMAN_M' and ext in ('.DAT','.DT2'):
+  # Swordman M Tackle (act 94) hitboxes have bit 24 (0x01000000) set at +0x50 in both
+  # DATA02.PAC:SWORDMAN_M.DAT and Ex3Disc.pac:SWORDMAN_M.DT2, which suppresses EX3's native
+  # damage numbers and DMG/s tracking on Tackle's ram hits. Clear only bit 24 when exact.
   buf=None
-  for off in (0x45974,0x459ec):
-   if struct.unpack_from('<7I',data,off)==(3,4,2,4,0xc8,0,0xc8):
+  offs=(0x45974,0x459ec) if ext=='.DAT' else (0x4650c,0x46584)
+  for off in offs:
+   if len(data)>=off+0x54 and struct.unpack_from('<7I',data,off)==(3,4,2,4,0xc8,0,0xc8):
     fl=struct.unpack_from('<I',data,off+0x50)[0]
     if fl&0x01000000:
      if buf is None:buf=bytearray(data)
@@ -838,6 +840,30 @@ def fix_anim_loop_scan(uc,pc,size,user):
  setreg(UC_X86_REG_ESP,sp+4)
  setreg(UC_X86_REG_EIP,ret)
 u.hook_add(UC_HOOK_CODE,fix_anim_loop_scan,begin=0x446fc0,end=0x446fc0)
+def _archive_rank(path):
+ leaf=path.replace('\\','/').split('/')[-1].upper()
+ entry=archive_index().get(leaf)
+ if entry is None:return -1
+ src=entry[3]
+ if ':' in src:
+  arc=src.split(':',1)[0].upper()
+  if arc in _PAC_RANK:return _PAC_RANK[arc]
+ return len(_PAC_ORDER)
+def fix_dt2_precedence(uc,pc,size,user):
+ # Original FUN_00406140(dt2_path, dat_path) compares PAC mount indices so newer disc .DT2
+ # action overlays (e.g. Ex3Disc.pac:FOX.DT2, SWORDMAN_M.DT2, etc.) override older .DAT files,
+ # while newer .DAT files (e.g. Ex3Disc.pac:SYSTEMEFFECT.DAT) beat older .DT2 files.
+ # Because our CreateFileA hook serves archive members directly, FUN_00426d50 saw every .DAT
+ # as a loose disk file (ret 0) and FUN_00406140 always returned 1, skipping all 94 .DT2 patches!
+ sp=reg(UC_X86_REG_ESP)
+ ret,p_dt2,p_dat=read(sp,3)
+ r_dt2=_archive_rank(guest_bytes(p_dt2).decode('latin1','ignore')) if p_dt2 else -1
+ r_dat=_archive_rank(guest_bytes(p_dat).decode('latin1','ignore')) if p_dat else -1
+ res=0xffffffff if (r_dt2>=0 and r_dt2>r_dat) else 1
+ setreg(UC_X86_REG_EAX,res)
+ setreg(UC_X86_REG_ESP,sp+4)
+ setreg(UC_X86_REG_EIP,ret)
+u.hook_add(UC_HOOK_CODE,fix_dt2_precedence,begin=0x406140,end=0x406140)
 def unmapped(uc,access,address,size,value,user):
  print('unmapped',hex(address),'eip',hex(reg(UC_X86_REG_EIP)))
  return False
@@ -2436,10 +2462,14 @@ if __name__=='__main__':
        put(ap+0x10,p10); put(ap+0x18,p18)
        put(ap+0x3c,kb3c); put(ap+0x40,kb40); put(ap+0x44,kb44)
        put(ap+0x50,0)
-     # Fix Backflip Vault (mot 72 f02, btbl[369]) 640px hitbox & Talisman Strike (mot 3 f11, btbl[114]).
+     # Fix Backflip Vault (mot 72 f02) 640px hitbox & Talisman Strike (mot 3 f11) dynamically via btbl index.
      if btbl:
-      u.mem_write(btbl+369*8,struct.pack('<4h',-24,-130,82,-20))
-      u.mem_write(btbl+114*8,struct.pack('<4h',-44,-155,96,-3))
+      fp72_2=call(0x448500,p,72,2)
+      bi72=signed32(read(fp72_2+0x124)[0]) if (fp72_2 and read(fp72_2+0x120)[0]) else 369
+      if bi72>=0:u.mem_write(btbl+bi72*8,struct.pack('<4h',-24,-130,82,-20))
+      fp3_11=call(0x448500,p,3,11)
+      bi3=signed32(read(fp3_11+0x124)[0]) if (fp3_11 and read(fp3_11+0x120)[0]) else 114
+      if bi3>=0:u.mem_write(btbl+bi3*8,struct.pack('<4h',-44,-155,96,-3))
      # Tune jump arcs & enable native airborne state (f34=4, f3c=1) for double jump, air attacks & air guard.
      # IMPORTANT: f02 must keep f28=0 (NOT 0xf!) so it preserves f01's launch velocity & gravity!
      fp35=call(0x448500,p,35,1)
