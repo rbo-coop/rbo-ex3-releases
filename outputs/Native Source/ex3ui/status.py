@@ -35,6 +35,7 @@ SHORT_NAMES = {
     'flurry':'Air Flurry', 'lariat':'Lariat',
     'd_secbash':'2nd Bash', 'd_thrust':'Grd Thrust', 'd_counter':'Counter',
     'k_hammer':'Hammer', 'k_corp':'Kafra CORP',
+    'b_airdrop':'Air Drop', 'b_airvault':'Air Vault', 'm_airpounce':'Air Pounce',
 }
 DETAIL = Rect(8, 356, 624, 96)
 

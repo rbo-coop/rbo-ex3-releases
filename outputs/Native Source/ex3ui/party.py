@@ -122,6 +122,8 @@ def load_sheet_portraits(img_bytes, size=(PORTRAIT.w, PORTRAIT.h), jobs=range(14
 _SECRET_PORTRAIT_SPEC = {
     14: ('DOPPELGANGER.DAT', 0, 0.58, -2, -4, -80, 50),
     15: ('KAFRA.DAT', 2, 0.66, 12, -8, -120, 120),
+    16: ('BONGON.DAT', 0, 0.65, 0, -4, -90, 90),
+    17: ('MUNAK.DAT', 0, 0.65, 0, -4, -90, 90),
 }
 
 
@@ -492,13 +494,28 @@ def thumbnail(portrait):
 
 
 class PartySetup:
-    def __init__(self, slots, leader_job, leader_slot=None):
+    def __init__(self, slots, leader_job, leader_slot=None, cheat_unlocked=False):
         self.slots = slots
+        self.cheat_unlocked = bool(cheat_unlocked) or (leader_job in data.CHEAT_SECRET_JOBS)
+        self.banner = ''
         first = leader_slot or slots.first_used(leader_job) or 1
         self.rows = [{'job': leader_job, 'slot': first},
                      {'job': None, 'slot': 1}, {'job': None, 'slot': 1}]
         self.focus = 1 if slots.exists(leader_job, first) else 0
         self.names = {}       # row index -> typed name while naming a guest
+
+    def unlock_cheat(self):
+        """Reveal cheat-gated characters (Bongun & Munak) and jump the active row to Bongun."""
+        if self.cheat_unlocked:
+            return False
+        self.cheat_unlocked = True
+        self.banner = 'Bongun & Munak unlocked!'
+        index, _ = self.focused
+        joinable = index == 0 or self.rows[index - 1]['job'] is not None
+        target = index if joinable else 0
+        self._set_job(target, data.CHEAT_SECRET_JOBS[0])
+        self.focus = self.fields().index((target, 'class'))
+        return True
 
     # Model -------------------------------------------------------------
     def fields(self):
@@ -560,7 +577,10 @@ class PartySetup:
         if not step:
             return None
         if kind == 'class':
-            options = list(data.JOBS) if index == 0 else [None] + list(data.JOBS)
+            pool = list(data.visible_jobs(self.cheat_unlocked))
+            if row['job'] is not None and row['job'] not in pool:
+                pool.append(row['job'])
+            options = pool if index == 0 else [None] + pool
             current = options.index(row['job'])
             self._set_job(index, options[(current + step) % len(options)])
         else:
@@ -577,7 +597,7 @@ class PartySetup:
 
     def state_key(self):
         return (self.focus, tuple((r['job'], r['slot']) for r in self.rows),
-                tuple(sorted(self.names.items())))
+                tuple(sorted(self.names.items())), self.cheat_unlocked, self.banner)
 
 
 # Painting -----------------------------------------------------------------
@@ -705,7 +725,9 @@ def _hero(scene, model, portraits):
     tw = 630 - x
     c.text(x, 10, 'PARTY SETUP', GOLD, scale=2, box=(x, 8, 200, 20), group=group)
     remote = getattr(model, 'remote', False)
-    c.text(0, 13, 'Online guest' if remote else 'Up to 3 players, one keyboard', DIM,
+    banner = getattr(model, 'banner', '')
+    header_right = banner or ('Online guest' if remote else 'Up to 3 players, one keyboard')
+    c.text(0, 13, header_right, OK if banner else DIM,
            box=(424, 12, 206, 11), align='right', group=group)
     c.hline(x, 32, 640 - x - 10, GOLD_DARK)
     who = 'Guest' if remote else f'P{index + 1}'

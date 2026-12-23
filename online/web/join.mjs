@@ -40,6 +40,16 @@ for(let id=2;id<14;id++){
 }
 el('job').add(new Option('Doppelganger · Secret','14'));
 el('job').add(new Option('Kafra · Secret','15'));
+let cheatCharsUnlocked=false;
+function unlockCheatChars(){
+  if(cheatCharsUnlocked)return;
+  cheatCharsUnlocked=true;
+  el('job').add(new Option('Bongun · Secret','16'));
+  el('job').add(new Option('Munak · Secret','17'));
+  el('job').value='16';
+  try{save('job','16');pick();}catch{}
+  show('Secret characters unlocked: Bongun & Munak!');
+}
 function read(key){try{return localStorage.getItem('ex3.'+key);}catch{return null;}}
 function save(key,value){try{localStorage.setItem('ex3.'+key,value);}catch{el('hint').textContent='Enable browser storage to resume on a later visit.';}}
 let owner=hashKey||read('profile');
@@ -75,7 +85,8 @@ if(online){
   el('passphrase').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyPass();}};
   if(hashKey)show(token?'Profile loaded · Ready to join':'Profile loaded · Paste your invitation');
 }
-el('job').value=read('job')||'2';
+const savedJob=read('job')||'2';
+el('job').value=(savedJob==='16'||savedJob==='17')?'2':savedJob;
 function pick(){
   const name=read(savedKey());
   el('name').value=name||read('name')||'Guest';
@@ -136,6 +147,22 @@ function saveBinds(map){
   }
 }
 keysBtn.onclick=()=>{rebindingBit=null;renderKeys();keysDialog.showModal();focus();};
+let cheatHoldTimer=null;
+function startCheatHold(){
+  if(cheatCharsUnlocked||cheatHoldTimer||el('setup').hidden)return;
+  cheatHoldTimer=setTimeout(()=>{cheatHoldTimer=null;if(!el('setup').hidden)unlockCheatChars();},5000);
+}
+function cancelCheatHold(){
+  if(cheatHoldTimer){clearTimeout(cheatHoldTimer);cheatHoldTimer=null;}
+}
+window.addEventListener('keydown',e=>{
+  if(cheatCharsUnlocked||el('setup').hidden||e.repeat||rebindingBit!==null)return;
+  const tag=(e.target&&e.target.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA')return;
+  if(keyBinds[e.code]===128)startCheatHold();
+});
+window.addEventListener('keyup',e=>{if(keyBinds[e.code]===128)cancelCheatHold();});
+window.addEventListener('blur',cancelCheatHold);
 el('keysWasd').onclick=()=>saveBinds({...WASD_BIND});
 el('keysReset').onclick=()=>saveBinds({...DEFAULT_BIND});
 el('keysDone').onclick=()=>{rebindingBit=null;keysDialog.close();focus();};
@@ -182,6 +209,8 @@ const SHORT_CLASS=['','Swordsman','Archer','Magician','Merchant','Acolyte','Thie
 function shortClassName(job){
   if(job===14)return 'Doppelganger';
   if(job===15)return 'Kafra';
+  if(job===16)return 'Bongun';
+  if(job===17)return 'Munak';
   return SHORT_CLASS[job>>1]||'';
 }
 function renderRoom(room){

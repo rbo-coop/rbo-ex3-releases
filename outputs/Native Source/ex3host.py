@@ -1867,15 +1867,15 @@ if __name__=='__main__':
  _kafra_branch_armed=[False,False,False]
  _kafra_air_ticks=[0,0,0]
  _KAFRA_BRANCH_PAT=struct.pack('<6i',248,0,91,1,109,-148)
- # Real, self-deleting (end=(6,0,0)) damaging Kafra sub-actor records written into Player Kafra's
- # cloned FOB tail (512B CRT slack) so Dry Branch & Shadow Dry Branch deal reliable multi-hit
- # damage on every stage with zero ghost-actor leaks or crashes:
+ # Real, self-cleaning damaging Kafra sub-actor records written into Player Kafra's cloned FOB
+ # tail (512B CRT slack) so Dry Branch & Shadow Branch summon real Kafra Clones & Giant Blades
+ # on every stage (no little carts, zero ghost-actor leaks or crashes):
  _KAFRA_BRANCH_SUMMONS=(
-  (60,80,-13),   # 0: Close Cleaver Shockwave (4 active hit frames, self-deletes)
-  (60,130,-13),  # 1: Mid Cleaver Shockwave (4 active hit frames, self-deletes)
-  (60,175,-13),  # 2: Far Cleaver Shockwave (4 active hit frames, self-deletes)
-  (60,105,-13),  # 3: Mid-Close Cleaver Shockwave (4 active hit frames, self-deletes)
-  (60,-100,-13), # 4: Rear Cleaver Shockwave (for Shadow Dry Branch after phasing through enemies)
+  (86,10,0),    # 0: Front Attacking Kafra Clone (immediate slash mot 86 -> autonomous mot 83 -> vanish)
+  (76,70,0),    # 1: Giant Falling Blade I (Reign of Blades)
+  (86,-20,0),   # 2: Close-Flank Attacking Kafra Clone
+  (77,75,0),    # 3: Giant Falling Blade II (Reign of Blades)
+  (86,-130,0),  # 4: Rear Attacking Kafra Clone (for Shadow Branch after phasing past enemies)
  )
  _arena_pre_go_pos={}
  _arena_pre_go_hp={}
@@ -1895,6 +1895,33 @@ if __name__=='__main__':
  _SECRET_ACT_SKILL={
   14:{63:8,64:8,56:9,70:10,72:11,94:3,97:4},
   15:{68:8,96:9,70:10,75:11,57:11,90:3,93:4},
+  16:{81:8,68:10,71:11,72:3,70:4},
+  17:{81:8,83:9,70:10,71:11},
+ }
+ # Playable enemy characters (Bongun=16/cid=33, Munak=17/cid=36) have empty enemy
+ # command tables in their FOBs. Inject native command entries directly into
+ # cdata+0x6e98 (using the cloned FOB's 512-byte CRT tail + CRT-allocated 0x18
+ # entries freed automatically by FUN_00444b40 on teardown). Ordered low->high
+ # priority because prepending to cmd_head puts the last entry at the front.
+ # Tuple: (cmd_id, input_id, mot, required_skill_ids, stat_reqs, sp_cost, is_air)
+ # stat_reqs: tuple of (stat_id, min_val) where 0=STR, 1=AGI, 2=VIT, 3=INT, 4=DEX, 5=LUK
+ _ENEMY_PLAYABLE_CMDS={
+  16:(
+   (10,0,81,(8,),(),25,False),              # Talisman Strike (236+Z)
+   (20,3,68,(10,),(),22,False),             # Flying Dropkick (22+Z)
+   (21,3,68,(10,),((1,10),),22,True),       # Aerial Dropkick (air 22+Z, AGI 10)
+   (30,4,71,(11,),(),30,False),             # Earthquake Leap (22+X)
+   (40,32,72,(3,),(),18,False),             # Backflip Vault (623+Z)
+   (41,32,72,(3,),((1,20),),18,True),       # Aerial Backflip Vault (air 623+Z, AGI 20)
+   (50,33,70,(4,),(),45,False),             # Payon Seal Rush (623+X)
+  ),
+  17:(
+   (10,0,81,(8,),(),25,False),              # Spinning Barrage (236+Z)
+   (20,1,83,(9,),(),45,False),              # Spirit Tempest (236+X)
+   (30,3,70,(10,),(),15,False),             # Charm Dash (22+Z)
+   (40,4,71,(11,),(),25,False),             # Leaping Pounce (22+X)
+   (41,4,71,(11,),((1,10),),25,True),       # Aerial Pounce (air 22+X, AGI 10)
+  ),
  }
  # Exact set_command_check_data records inside DOPPELGANGER.FOB / KAFRA.FOB.
  # Each tuple: (raw_bytes, required_skill_ids, required_stat_thresholds, sp_cost).
@@ -2031,7 +2058,7 @@ if __name__=='__main__':
   _clamp_tavern_secret_poses()
 
  def _apply_secret_chara_slots(ui_jobs):
-  """Map secret playable jobs (14=Doppelganger->68, 15=Kafra->117) into player slots 0..2 only."""
+  """Map secret playable jobs (14=Doppelganger->68, 15=Kafra->117, 16=Bongun->33, 17=Munak->36) into player slots 0..2 only."""
   for s in range(3):
    j=ui_jobs[s] if s<len(ui_jobs) else None
    _active_ui_jobs[s]=j
@@ -2056,7 +2083,7 @@ if __name__=='__main__':
    cid=read(cdata+4)[0]
    p=ps[s]
    fob_h=read(cdata+0x6e94)[0]
-   if 0<=fob_h<64 and ((j==14 and cid==68) or (j==15 and cid==117)):
+   if 0<=fob_h<64 and ((j==14 and cid==68) or (j==15 and cid==117) or (j==16 and cid==33) or (j==17 and cid==36)):
     already_cloned=(bytes(u.mem_read(0x00aadce0+fob_h*0x120,8))==b'__p_fob_')
     prog_ptr,prog_sz,fn_cnt,fn_tbl,var_cnt,var_tbl,orig_pinned=read(0x00aadde4+fob_h*0x120,7)
     if prog_ptr and not already_cloned:
@@ -2119,10 +2146,10 @@ if __name__=='__main__':
       if j==15:
        # Make Kafra's Dry Branch (623+Z) & Shadow Branch (623+X) work on EVERY stage:
        # L[1150] spawns two identical mot 91 branches (which only do something in Stage 8).
-       # Write 4 genuine, high-damage opcode-248 summon records into Player Kafra's cloned FOB
+       # Write 5 genuine, high-damage opcode-248 summon records into Player Kafra's cloned FOB
        # 512-byte CRT tail (prog_ptr + prog_sz, offset < 0x10000) so:
-       #   - Dry Branch (mot 90) throws the Dead Branch (r1) + cycles all 4 damaging summons (r2).
-       #   - Shadow Branch (mot 93) fires BOTH Cleaver Flurry (r1) AND Cleaver Shockwave (r2).
+       #   - Dry Branch (mot 90) throws the Dead Branch (r1) + cycles Kafra Clones & Giant Blades (r2).
+       #   - Shadow Branch (mot 93) summons TWO attacking Kafra Clones flanking rear & front (r1 + r2).
        # Boss Kafra keeps her original unmodified FOB.
        br_off=blob.find(_KAFRA_BRANCH_PAT)
        if br_off!=-1 and prog_sz and prog_sz+len(_KAFRA_BRANCH_SUMMONS)*60<0x10000:
@@ -2179,6 +2206,51 @@ if __name__=='__main__':
           act_ptr=sp_base+wi*20
           u.mem_write(act_ptr,struct.pack('<5i',1,sp_cost,0,mot,-1))
           put(ent+20,act_ptr)
+       if j in _ENEMY_PLAYABLE_CMDS and prog_sz:
+        # Inject unlocked native command entries into cdata+0x6e98 for playable enemy characters.
+        # Ground mask [3,0,1,7,3,-1], air mask [4,0,1,7,3,-1], conds & action arrays live in the
+        # cloned FOB's 512-byte CRT tail; each 0x18 entry is CRT-allocated and freed by FUN_00444b40.
+        tail=prog_ptr+prog_sz
+        mask_gnd=tail
+        mask_air=tail+24
+        cond_free=tail+48
+        u.mem_write(mask_gnd,struct.pack('<6i',3,0,1,7,3,-1))
+        u.mem_write(mask_air,struct.pack('<6i',4,0,1,7,3,-1))
+        u.mem_write(cond_free,struct.pack('<i',-1))
+        cond_cursor=tail+320
+        inj_n=0
+        for ci,(cmd_id,inp_id,mot,req_sids,stat_reqs,sp_cost,is_air) in enumerate(_ENEMY_PLAYABLE_CMDS[j]):
+         if req_sids and any(read(rec+0x54+4*sid)[0]<=0 for sid in req_sids):
+          locked_n+=1
+          continue
+         inp_tbl=read(0xadd9b8+inp_id*4)[0]
+         if not inp_tbl:continue
+         ent=call(0x47c23c,0x18)
+         if not ent:continue
+         act_ptr=tail+56+ci*20
+         if sp_cost>0:
+          u.mem_write(act_ptr,struct.pack('<5i',1,sp_cost,0,mot,-1))
+         else:
+          u.mem_write(act_ptr,struct.pack('<3i',0,mot,-1))
+         if stat_reqs:
+          c_ints=[4]
+          for st_id,st_min in stat_reqs:
+           c_ints.extend((0,st_id,st_min))
+          c_ints.extend((-1,-1))
+          c_bytes=struct.pack(f'<{len(c_ints)}i',*c_ints)
+          c_ptr=cond_cursor
+          u.mem_write(c_ptr,c_bytes)
+          cond_cursor+=len(c_bytes)
+         else:
+          c_ptr=cond_free
+         m_ptr=mask_air if is_air else mask_gnd
+         old_head=read(cdata+0x6e98)[0]
+         u.mem_write(ent,struct.pack('<6I',old_head,inp_id,inp_tbl,m_ptr,c_ptr,act_ptr))
+         put(cdata+0x6e98,ent)
+         put(cdata+0x6e98+(cmd_id+1)*4,ent)
+         inj_n+=1
+        if inj_n:
+         print(f"secret-fix: injected {inj_n} native commands for slot {s+1} (job {j})")
        if locked_n:
         print(f"secret-fix: gated {locked_n} unlearned FOB commands for slot {s+1} (job {j})")
      except Exception as err:
@@ -2240,6 +2312,16 @@ if __name__=='__main__':
       for dst_m,src_m in ((233,240),(220,235),(227,230)):
        if read(mtbl+dst_m*12)[0]==0 and read(mtbl+src_m*12)[0]>0:
         u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
+     # Match Player Doppelganger's Dark Magnum (mot 56, atbl[16..18]: 120/120/350) to Swordman's
+     # Magnum Break (400/400/1000) and enable f06's hit-list reset (+0x38=1) so all 3 hits
+     # (f05 + f06 + f14) connect just like Swordman. Boss Doppelganger keeps its unmodified DAT.
+     atbl_d=read(dat+0x10)[0] if dat else 0
+     if atbl_d:
+      for ai_d,pw_d in ((16,400),(17,400),(18,1000)):
+       ap_d=atbl_d+ai_d*0x78
+       put(ap_d+0x10,pw_d); put(ap_d+0x18,pw_d)
+     fp56_6=call(0x448500,p,56,6)
+     if fp56_6:put(fp56_6+0x38,1)
     except Exception as err:
      print("secret-fix: Doppelganger DAT patch skipped",err)
    if j==15 and cid==117 and p:
@@ -2274,7 +2356,7 @@ if __name__=='__main__':
      if kf233_5 and tuple(u.mem_read(kf233_5+0xb,2))==(0,0):
       u.mem_write(kf233_5+0xb,bytes([0,230]))
      dat=read(p+0x80c)[0]
-     btbl=read(dat+12)[0] if dat else 0
+     btbl,atbl_k=read(dat+12,2) if dat else (0,0)
      if btbl:
       for mot,fmax in ((12,3),(13,1)):
        for fi in range(fmax):
@@ -2285,8 +2367,555 @@ if __name__=='__main__':
           if bi>=0:
            x1,y1,x2,y2=struct.unpack('<4h',u.mem_read(btbl+bi*8,8))
            if y1<-70:u.mem_write(btbl+bi*8,struct.pack('<4h',x1,-70,x2,y2))
+     # Balance Player Kafra skill powers (Boss Kafra in slot 10+ keeps her unmodified DAT):
+     # - Giant Cleaver / Cleaver Break (mot 68, atbl[23]): raise 400 -> 700 base power
+     # - Energy Bomb (mot 96, atbl[31,32]): raise weak 50/hit aura explosion -> 220/hit
+     # - Kafra Clone slash (mot 86, atbl[30]): raise 140 -> 380 so Shadow/Dry Branch clones hit hard
+     # - Giant Falling Blades (mot 76..79, atbl[26..29]): raise 120 -> 400 & clear f04 op-5 wait
+     if atbl_k:
+      put(atbl_k+23*0x78+0x10,700); put(atbl_k+23*0x78+0x18,700)
+      for ai_k in (31,32):
+       put(atbl_k+ai_k*0x78+0x10,220); put(atbl_k+ai_k*0x78+0x18,220)
+      put(atbl_k+30*0x78+0x10,380); put(atbl_k+30*0x78+0x18,380)
+      for ai_k in (26,27,28,29):
+       put(atbl_k+ai_k*0x78+0x10,400); put(atbl_k+ai_k*0x78+0x18,400)
+     for bm_k in (76,77,78,79):
+      bf4_k=call(0x448500,p,bm_k,4)
+      if bf4_k:u.mem_write(bf4_k+0xb,bytes([1,0,0]))
+     # Let summoned Kafra Clones (mot 86 -> mot 83) transition into mot 85 (vanish + self-delete)
+     # after one brief idle cycle instead of looping mot 83 forever on screen.
+     cf83_5=call(0x448500,p,83,5)
+     if cf83_5 and tuple(u.mem_read(cf83_5+0xb,2))==(2,1):
+      u.mem_write(cf83_5+0xb,bytes([0,85,0]))
     except Exception as err:
      print("secret-fix: Kafra DAT patch skipped",err)
+   if j==16 and cid==33 and p:
+    # Fix Bongun player-only DAT issues (Stage 4 Payon Cave enemy Bonguns keep their own DAT untouched):
+    # 1. Walk (mot 10) & Z (mot 1) & X (mot 2): crisp hopping velocity (550) and tightened startup windups.
+    # 2. Attack table (atbl, dat+0x10): clear 0x01000000 popup-suppress flag on aidx=3 (X hit 1) so BOTH
+    #    hits of X display damage numbers, and rebalance Bongun's raw enemy powers (80..140) to match
+    #    Swordman/Doppelganger/Kafra playable damage.
+    # 3. Air X / Backflip Vault (mot 72 f02, btbl[369]): shrink screen-wide 640px hitbox (-4,-114,640,-50)
+    #    to (-24,-135,110,-20) to match the kicking animation, and trim sluggish f00/f05 holds.
+    #    Also widen Talisman Strike (mot 3 f11, btbl[114]) forward reach to +96px.
+    # 4. Jump (mot 35/36/37) + Native Double Jump (mot 38/39): set native airborne flags (f34=4, f3c=1) on
+    #    mot 35/36 f02..f11 so EX3 enables native double jump, air attacks (mot 7/8/9), and air guard;
+    #    build forward/neutral double-jump somersaults (mot 38/39) in mot 65's spare frame slots.
+    # 5. Crouch (mot 12/13/14) & Down Attacks (mot 4 Crouch Z, mot 5/6 Crouch X): use Bongun's real low
+    #    squat sprites (188 -> 162 -> 188 -> 0) with crouched hurtbox (-40,-95,40,0), plus low palm
+    #    jab (mot 4) and heavy crouched palm lunge (mot 5/6) in spare mot 6 / mot 65 frame slots.
+    # 6. Guard (mot 44/46 standing/air using 75/76; mot 45 crouching using 162).
+    # 7. 3-lives death & respawn (mot 26) & missing system/stage motions.
+    try:
+     dat=read(p+0x80c)[0]
+     mtbl,ftbl,btbl,atbl=read(dat+4,4) if dat else (0,0,0,0)
+     for fi in (1,2,3,4):
+      fp=call(0x448500,p,10,fi)
+      if fp:u.mem_write(fp+0x2c,struct.pack('<2h',550,0))
+     # Tighten normal Z (mot 1) & X (mot 2) & Dropkick (mot 68) & Vault/AirX (mot 72) windups/recovery.
+     for m_id,f_durs in ((1,((0,4),(1,3),(2,4))),(2,((1,5),(2,4),(17,8))),(68,((0,4),)),(72,((0,4),(5,5)))):
+      for fi,dur in f_durs:
+       fp=call(0x448500,p,m_id,fi)
+       if fp:u.mem_write(fp+6,struct.pack('<h',dur))
+     # Balance Bongun's 9 attack records (atbl, 120 bytes each), add real player knockback/launch
+     # presets matching Swordman, and clear enemy-only flags (0x1000 & X hit 1 popup-suppress 0x01000000).
+     if atbl:
+      for aidx,p10,p18,r0,r1,r2,r3,kb3c,kb40,kb44 in (
+       (0,165,165, 2,1, 8,0, 1,0,3), # Z hit 1 (crisp knockback)
+       (1,180,180, 2,1, 8,0, 1,0,3), # Z hit 2
+       (2,200,200, 7,2, 8,1, 1,0,3), # Z hit 3 finisher (knockdown!)
+       (3,190,190, 2,1, 8,0, 1,0,3), # X hit 1 (was zero-flinch 17 + popup suppressed!)
+       (4,300,300, 7,2, 8,1, 1,0,3), # X hit 2 heavy palm (knockdown launch!)
+       (5,450,450,15,4,13,1, 2,4,3), # Talisman Strike 25 SP (Bash-tier launch!)
+       (6,280,280, 7,2, 8,1, 1,0,3), # Flying Dropkick 22 SP (knockdown!)
+       (7,650,650,15,4,13,1, 2,4,3), # Earthquake Leap / Payon Seal Rush (heavy launch!)
+       (8,380,380, 7,2, 8,1, 1,0,3), # Backflip Vault 18 SP (knockback launch!)
+      ):
+       ap=atbl+aidx*0x78
+       put(ap+0x00,r0,r1,r2,r3)
+       put(ap+0x10,p10); put(ap+0x18,p18)
+       put(ap+0x3c,kb3c); put(ap+0x40,kb40); put(ap+0x44,kb44)
+       put(ap+0x50,0)
+     # Fix Backflip Vault (mot 72 f02, btbl[369]) 640px hitbox & Talisman Strike (mot 3 f11, btbl[114]).
+     if btbl:
+      u.mem_write(btbl+369*8,struct.pack('<4h',-24,-130,82,-20))
+      u.mem_write(btbl+114*8,struct.pack('<4h',-44,-155,96,-3))
+     # Tune jump arcs & enable native airborne state (f34=4, f3c=1) for double jump, air attacks & air guard.
+     # IMPORTANT: f02 must keep f28=0 (NOT 0xf!) so it preserves f01's launch velocity & gravity!
+     fp35=call(0x448500,p,35,1)
+     if fp35:u.mem_write(fp35+0x2c,struct.pack('<4h',650,-2900,0,160))
+     fp36=call(0x448500,p,36,1)
+     if fp36:u.mem_write(fp36+0x2c,struct.pack('<4h',0,-2900,0,160))
+     for jm in (35,36):
+      fp_0=call(0x448500,p,jm,0)
+      if fp_0:u.mem_write(fp_0+6,struct.pack('<h',2))
+      fp_t=call(0x448500,p,jm,1)
+      if fp_t:put(fp_t+0x28,0xf); put(fp_t+0x34,4,0,1)
+      for afi in range(2,12):
+       afp=call(0x448500,p,jm,afi)
+       if afp:
+        put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
+        if 3<=afi<=11:u.mem_write(afp+0xd,bytes([12]))
+      for lfi,ldur in ((12,3),(13,4)):
+       lfp=call(0x448500,p,jm,lfi)
+       if lfp:
+        u.mem_write(lfp+6,struct.pack('<h',ldur))
+        if lfi==13:put(lfp+0x3c,1)
+     fp37=call(0x448500,p,37,0)
+     if fp37:
+      u.mem_write(fp37+0x2c,struct.pack('<4h',-550,-2900,0,160))
+      put(fp37+0x28,0xf); put(fp37+0x34,4,0,1)
+     for afi in range(1,6):
+      afp=call(0x448500,p,37,afi)
+      if afp:put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
+     # Enable native Chain Combo cancel windows (0x20200 = chain+special, 0x10100 = chain+special on hit)
+     for fi in (3,4,5,6):
+      fp1=call(0x448500,p,1,fi)
+      if fp1:put(fp1+0x34,0x20201)
+     for fi in (4,5,6,16,17,18):
+      fp2=call(0x448500,p,2,fi)
+      if fp2:put(fp2+0x34,0x10101)
+     # Fix Bongun Flying Dropkick / Air Z (mot 68): crisp diving dropkick velocity/gravity, airborne
+     # posture on f05 (so landing ALWAYS triggers f06 instead of looping f04<->f05 at y==0!), and
+     # tighter recovery holds on f08/f12/f13.
+     fp68_2=call(0x448500,p,68,2)
+     if fp68_2:u.mem_write(fp68_2+0x2c,struct.pack('<4h',450,120,0,140))
+     for fi in (2,3,4):
+      fp68=call(0x448500,p,68,fi)
+      if fp68:put(fp68+0x34,0x10104)
+     fp68_5=call(0x448500,p,68,5)
+     if fp68_5:put(fp68_5+0x34,4)
+     for fi,dur in ((8,4),(12,5),(13,4)):
+      fp68=call(0x448500,p,68,fi)
+      if fp68:u.mem_write(fp68+6,struct.pack('<h',dur))
+     # Fix Bongun Payon Seal Rush (mot 70 -> 71) & Earthquake Leap (mot 71):
+     # - Clear enemy-AI op-5 repeat loops (mot 70 f08, mot 71 f05 & f11) so they never hang.
+     # - Trim sluggish f02/f04 windups on mot 70 & set airborne posture f34=4 on mot 71 f09..f13
+     #   so landing ALWAYS transitions to f14 -> mot 0!
+     for fi,dur in ((2,8),(4,5)):
+      fp70=call(0x448500,p,70,fi)
+      if fp70:u.mem_write(fp70+6,struct.pack('<h',dur))
+     fp70_8=call(0x448500,p,70,8)
+     if fp70_8:u.mem_write(fp70_8+0xb,bytes([1,0,0]))
+     fp71_5=call(0x448500,p,71,5)
+     if fp71_5:u.mem_write(fp71_5+0xb,bytes([1,0,0]))
+     fp71_11=call(0x448500,p,71,11)
+     if fp71_11:u.mem_write(fp71_11+0xb,bytes([1,0,14]))
+     for fi in range(9,14):
+      fp71=call(0x448500,p,71,fi)
+      if fp71:put(fp71+0x34,4)
+     # Fix Bongun hitstun (mot 23/24) to match Swordman (f00 dur=3, f01 dur=-1 hold, f02..f04 recovery)
+     # and build missing Crouch Hitstun (mot 25, f34=2, f04 -> mot 13) in Bongun's unused mot 18 (off=95).
+     for hm in (23,24):
+      hf0=call(0x448500,p,hm,0); hf1=call(0x448500,p,hm,1)
+      hf2=call(0x448500,p,hm,2); hf3=call(0x448500,p,hm,3); hf4=call(0x448500,p,hm,4)
+      if hf0 and hf1 and hf2 and hf3 and hf4:
+       u.mem_write(hf0+6,struct.pack('<h',3)); u.mem_write(hf0+0xa,bytes([255,1,0,0]))
+       u.mem_write(hf0+0x11,bytes([1])); u.mem_write(hf0+0x18,bytes([1,3])); put(hf0+0x28,0); put(hf0+0x38,0xa)
+       u.mem_write(hf1+6,struct.pack('<h',-1)); u.mem_write(hf1+0xa,bytes([0,2,1,0])); u.mem_write(hf1+0x18,bytes([0,0])); put(hf1+0x28,0)
+       u.mem_write(hf2+6,struct.pack('<h',2)); put(hf2+0x28,0x3)
+       u.mem_write(hf3+6,struct.pack('<h',2)); u.mem_write(hf3+0x18,bytes([0,0])); put(hf3+0x28,0)
+       u.mem_write(hf4+6,struct.pack('<h',2)); u.mem_write(hf4+0xb,bytes([0,0,0])); u.mem_write(hf4+0x18,bytes([0,0])); put(hf4+0x28,0)
+     if mtbl and ftbl and read(mtbl+25*12)[0]==0:
+      c18,_,off18=read(mtbl+18*12,3); c23,_,off23=read(mtbl+23*12,3)
+      if c18>=5 and c23>=5:
+       u.mem_write(ftbl+off18*300,bytes(u.mem_read(ftbl+off23*300,5*300)))
+       for fi in range(5):
+        fp25=ftbl+(off18+fi)*300
+        u.mem_write(fp25,struct.pack('<h',162))
+        put(fp25+0x34,2)
+        if fi==4:
+         u.mem_write(fp25+0xb,bytes([0,13,0])); put(fp25+0x28,0xf)
+       put(mtbl+25*12,5,0,off18)
+     # Fix Bongun mot 27 ground-bounce frame f05 posture (f34=4) & gravity (ay=80) so knockdown getup is crisp.
+     b27_5=call(0x448500,p,27,5); b27_7=call(0x448500,p,27,7)
+     if b27_5:
+      put(b27_5+0x34,4)
+      u.mem_write(b27_5+0x2c,struct.pack('<4h',0,-320,0,80))
+     if b27_7:u.mem_write(b27_7+6,struct.pack('<h',10))
+     fp71_9=call(0x448500,p,71,9)
+     if fp71_9:u.mem_write(fp71_9+0x2c,struct.pack('<4h',-600,-2400,0,150))
+     for lfi,ldur in ((14,3),(15,5)):
+      lfp=call(0x448500,p,71,lfi)
+      if lfp:u.mem_write(lfp+6,struct.pack('<h',ldur))
+     # Real crouch animation: enter (mot 12: spr 188) -> hold (mot 13: spr 162 squat) -> stand (mot 14: 188 -> 0).
+     # Clamp crouch hurtbox (bi=173) to (-40,-65,38,0) so Prontera Horse Knight (bottom -82) passes cleanly overhead!
+     fp12=call(0x448500,p,12,0)
+     bi_cr_b=173
+     if fp12:
+      u.mem_write(fp12,struct.pack('<h',188))
+      u.mem_write(fp12+6,struct.pack('<h',2))
+      u.mem_write(fp12+0xa,bytes([255,0,13,0]))
+      u.mem_write(fp12+0x11,bytes([1]))
+      u.mem_write(fp12+0x18,bytes([1,3]))
+      put(fp12+0x28,0xf); put(fp12+0x34,2,0xa,1)
+      if btbl and read(fp12+0xfc)[0]:
+       bi=signed32(read(fp12+0x100)[0])
+       if bi>0:
+        bi_cr_b=bi
+        u.mem_write(btbl+bi*8,struct.pack('<4h',-40,-65,38,0))
+     # Ensure Crouch Hitstun (mot 25) also uses the low crouch hurtbox bi_cr_b.
+     if mtbl and ftbl and read(mtbl+25*12)[0]>=5:
+      _,__,off25_b=read(mtbl+25*12,3)
+      for fi in range(5):
+       put(ftbl+(off25_b+fi)*300+0xfc,1,bi_cr_b,0xffffffff,0xffffffff)
+     if mtbl and ftbl:
+      c7,_,off7=read(mtbl+7*12,3)
+      c6,_,off6=read(mtbl+6*12,3)
+      c65,_,off65=read(mtbl+65*12,3)
+      fp17=call(0x448500,p,17,0)
+      if read(mtbl+38*12)[0]==0 and c7>=6 and c6>=6 and c65>=24 and fp12 and fp17:
+       f12_raw=bytes(u.mem_read(fp12,300))
+       f17_raw=bytes(u.mem_read(fp17,300))
+       def _wframe(addr,tpl,spr,dur,end3,vx=0,vy=0,f11=0,f18=(1,0),f28=0,f34=1,f38=0,f3c=0,aidx=-1,abidx=-1):
+        u.mem_write(addr,tpl)
+        u.mem_write(addr,struct.pack('<h',spr))
+        u.mem_write(addr+6,struct.pack('<h',dur))
+        u.mem_write(addr+0xa,bytes([255 if f11 else 0,end3[0],end3[1],end3[2]]))
+        u.mem_write(addr+0x11,bytes([f11]))
+        u.mem_write(addr+0x18,bytes(f18))
+        u.mem_write(addr+0x2c,struct.pack('<2h',vx,vy))
+        put(addr+0x28,f28); put(addr+0x34,f34,f38,f3c)
+        put(addr+0xc4,1 if aidx>=0 else 0,aidx if aidx>=0 else 0xffffffff)
+        put(addr+0x120,1 if abidx>=0 else 0,abidx if abidx>=0 else 0xffffffff,0xffffffff)
+       # Crouch Hold (mot 13, 2f @ off7+0..+1), Stand Up (mot 14, 2f @ off7+2..+3), Standing/Air Guard (mot 44/46 @ off7+4..+5)
+       _wframe(ftbl+off7*300,f12_raw,162,1,(1,0,0),f11=1,f18=(0,3),f28=0xf,f34=2,f38=0xa,f3c=1)
+       _wframe(ftbl+(off7+1)*300,f12_raw,162,-1,(2,1,0),f11=0,f18=(0,0),f28=0,f34=2,f38=0,f3c=1)
+       put(mtbl+13*12,2,0,off7)
+       _wframe(ftbl+(off7+2)*300,f12_raw,188,2,(1,0,0),f11=1,f18=(1,3),f28=0xf,f34=1,f38=0xa,f3c=1)
+       _wframe(ftbl+(off7+3)*300,f17_raw,0,2,(0,0,0),f11=0,f18=(1,0),f28=0,f34=1,f38=0,f3c=1)
+       put(mtbl+14*12,2,0,off7+2)
+       _wframe(ftbl+(off7+4)*300,f17_raw,75,2,(1,0,0),f11=1,f18=(1,3),f28=0xf,f34=1,f38=0xa,f3c=0)
+       _wframe(ftbl+(off7+5)*300,f17_raw,76,-1,(2,1,0),f11=0,f18=(1,0),f28=0xf,f34=1,f38=0,f3c=1)
+       put(mtbl+44*12,2,0,off7+4); put(mtbl+46*12,2,0,off7+4)
+       # Crouching Guard (mot 45, 2f @ off6+0..+1) using low crouch squat spr 162 & crouch hurtbox bi_cr_b
+       _wframe(ftbl+off6*300,f12_raw,162,2,(1,0,0),f11=1,f18=(1,3),f28=0xf,f34=2,f38=0xa,f3c=0)
+       _wframe(ftbl+(off6+1)*300,f12_raw,162,-1,(2,1,0),f11=0,f18=(1,0),f28=0xf,f34=2,f38=0,f3c=1)
+       put(mtbl+45*12,2,0,off6)
+       # Clear unused crouch normal slots (4..6) — EX3 falls back cleanly to Z/X.
+       # Give air normal slots (7..9) a safe 2-frame "continue falling & land" fallback (@ off6+2..+3)
+       # so pressing Z/X in midair never freezes on an empty motion and never invents fake attacks!
+       for zm in (4,5,6):
+        put(mtbl+zm*12,0,0,0)
+       _wframe(ftbl+(off6+2)*300,f17_raw,124,3,(2,0,1),f28=0,f34=4,f3c=1)
+       _wframe(ftbl+(off6+3)*300,f17_raw,126,2,(0,0,0),f28=0xf,f34=1,f3c=1)
+       for zm in (7,8,9):
+        put(mtbl+zm*12,2,0,off6+2)
+       # Native Double Jump: Forward (mot 38 @ off65+6..+14) & Neutral (mot 39 @ off65+15..+23)
+       f35_1_raw=bytes(u.mem_read(fp35,300)) if fp35 else f17_raw
+       for djm,base_o,dvx in ((38,off65+6,600),(39,off65+15,0)):
+        _wframe(ftbl+base_o*300,f35_1_raw,115,2,(1,0,0),vx=dvx,vy=-2600,f28=0xf,f34=4,f3c=0)
+        u.mem_write(ftbl+base_o*300+0x30,struct.pack('<2h',0,160))
+        _wframe(ftbl+(base_o+1)*300,f17_raw,118,3,(1,0,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+2)*300,f17_raw,120,3,(1,0,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+3)*300,f17_raw,121,3,(1,0,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+4)*300,f17_raw,123,3,(1,0,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+5)*300,f17_raw,124,3,(1,0,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+6)*300,f17_raw,125,3,(2,5,7),f28=0,f34=4,f3c=1)
+        _wframe(ftbl+(base_o+7)*300,f17_raw,126,3,(1,0,0),f28=0xf,f34=1,f3c=0)
+        _wframe(ftbl+(base_o+8)*300,f17_raw,131,2,(0,0,0),f28=0xf,f34=1,f3c=1)
+        put(mtbl+djm*12,9,0,base_o)
+      # Move Talisman Strike (original mot 3 f06..f17) into dedicated skill slot 81 so it cannot
+      # fire for 0 SP on raw Forward+X; clear mot 3 so Forward+X falls back cleanly to normal X/Z.
+      if read(mtbl+81*12)[0]==0 and read(mtbl+3*12)[0]>0:
+       c3_b,u3_b,o3_b=read(mtbl+3*12,3)
+       if c3_b>=18:
+        put(mtbl+81*12,c3_b-6,u3_b,o3_b+6)
+        fp81_rec=ftbl+(o3_b+12)*300
+        u.mem_write(fp81_rec+6,struct.pack('<h',12))
+       else:
+        u.mem_write(mtbl+81*12,bytes(u.mem_read(mtbl+3*12,12)))
+       u.mem_write(mtbl+3*12,bytes(u.mem_read(mtbl+1*12,12)))
+      for dst_m,src_m in ((50,36),(52,230),(220,230),(221,32),(227,230),(232,231),(233,150),(234,230),(235,230)):
+       if read(mtbl+src_m*12)[0]>0 and read(mtbl+dst_m*12)[0]==0:
+        u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
+     bf14=call(0x448500,p,26,14);bf15=call(0x448500,p,26,15)
+     bf16=call(0x448500,p,26,16);bf17=call(0x448500,p,26,17)
+     if bf14 and bf15 and bf16 and bf17:
+      u.mem_write(bf14+0xb,bytes([7,16,0]))
+      u.mem_write(bf15+0xb,bytes([0,0,0]))
+      u.mem_write(bf16,struct.pack('<h',166));u.mem_write(bf16+6,struct.pack('<h',120));u.mem_write(bf16+0xb,bytes([1,0,0]))
+      u.mem_write(bf17,struct.pack('<h',166));u.mem_write(bf17+6,struct.pack('<h',1));u.mem_write(bf17+0xb,bytes([6,255,0]))
+     # Ensure Bongun Air Recovery (mot 28) airborne frames mark airborne/cancelable cleanly.
+     for rfi in (1,2):
+      rfp=call(0x448500,p,28,rfi)
+      if rfp:put(rfp+0x34,4); put(rfp+0x3c,1)
+    except Exception as err:
+     print("secret-fix: Bongun DAT patch skipped",err)
+   if j==17 and cid==36 and p:
+    # Fix Munak player-only DAT issues (Stage 4 Payon Cave enemy Munaks keep their own DAT untouched):
+    # 1. Normal Z (mot 1) & X (mot 2/3): tighten windups, keep Z cleanly grounded (no accidental
+    #    midair hover), and wire native Chain Combo cancel flags (0x20201 / 0x10101).
+    # 2. Separate Forward Jump (mot 35, vx=+700), Neutral Jump (mot 36, vx=0), Back Jump (mot 37, vx=-600),
+    #    and Native Double Jump (mot 38 forward, mot 39 neutral) with crisp gravity (vy=-2800, ay=150)
+    #    and full airborne cancel flags (f34=4, f3c=1) in mot 70's 23 spare frame slots (off70+12..+34).
+    # 3. Grounded Crouch Z (mot 4) & Crouch X (mot 5/6) with chain cancel flags (0x20202 / 0x10102),
+    #    plus dedicated Air Z (mot 7 @ off6, f34=0x10104) -> Air X (mot 8/9 = mot 71 Leaping Pounce).
+    # 4. Fix Hitstun (mot 23/24/25) to match Swordman (mot 25 crouch hitstun has f34=2, f00 dur=3,
+    #    f01 dur=-1, f04 f28=0 so she never floats in midair when hit while crouching!).
+    # 5. Add forward hitboxes to Charm Dash (mot 70 f06..f08) & crisp gravity to Leaping Pounce (mot 71).
+    # 6. 3-lives death & respawn (mot 26), fixed mot 27/28 knockdown/air-recovery, & system motions.
+    try:
+     dat=read(p+0x80c)[0]
+     mtbl,ftbl,btbl,atbl=read(dat+4,4) if dat else (0,0,0,0)
+     f70_34_saved=None
+     # Balance Munak's attack records (atbl[0..36]) with real player knockback/launch presets
+     # (multi-hit starters keep targets in combo; finishers & specials knock back / launch like Swordman).
+     if atbl:
+      for ai_m in range(37):
+       ap_m=atbl+ai_m*0x78
+       if ai_m in (0,1):     r=(2,1,8,0); kb=(1,0,3); pw=150   # Z hits 1-2 (crisp knockback)
+       elif ai_m==2:         r=(7,2,8,1); kb=(1,0,3); pw=180   # Z hit 3 knockdown finisher
+       elif ai_m in (3,4,5,6):r=(2,1,8,0);kb=(1,0,3); pw=145   # X hits 1-4 rapid claw knockback
+       elif ai_m==7:         r=(7,2,8,1); kb=(1,0,3); pw=195   # X hit 5 knockdown finisher
+       elif ai_m in (8,9,10,11,12,14,15,16,17,18,19): r=(0,0,0,0); kb=(0,0,0); pw=145  # Spinning Barrage
+       elif ai_m==13:        r=(7,2,8,1); kb=(1,0,3); pw=200   # Spinning Barrage hit 6 knockdown
+       elif ai_m==20:        r=(15,4,13,1);kb=(2,4,3);pw=280   # Spinning Barrage bonus launch slam
+       elif 21<=ai_m<=32:    r=(0,0,0,0); kb=(0,0,0); pw=220   # Spirit Tempest spinning hits
+       elif ai_m==33:        r=(15,4,13,1);kb=(2,4,3);pw=400   # Spirit Tempest launch slam finisher
+       elif ai_m in (34,35): r=(2,1,8,0); kb=(1,0,3); pw=180   # Leaping Pounce hits 1-2 (crisp knockback)
+       else:                 r=(7,2,8,1); kb=(1,0,3); pw=225   # Leaping Pounce hit 3 knockdown
+       put(ap_m+0x00,*r)
+       put(ap_m+0x10,pw); put(ap_m+0x18,pw)
+       put(ap_m+0x3c,kb[0]); put(ap_m+0x40,kb[1]); put(ap_m+0x44,kb[2])
+       put(ap_m+0x50,0)
+     # 1. Tighten normal Z (mot 1) & X (mot 2) windups, keep mot 1 grounded, reduce mot 2 dash speed
+     #    so all 5 claw hits connect cleanly, and add Chain Combo flags.
+     for fi in (0,1,2):
+      fp1=call(0x448500,p,1,fi)
+      if fp1:u.mem_write(fp1+6,struct.pack('<h',3))
+      fp2=call(0x448500,p,2,fi)
+      if fp2:u.mem_write(fp2+6,struct.pack('<h',3))
+     fp2_3=call(0x448500,p,2,3)
+     if fp2_3:u.mem_write(fp2_3+0x2c,struct.pack('<2h',1100,0))
+     fp1_3=call(0x448500,p,1,3)
+     if fp1_3:
+      u.mem_write(fp1_3+0x2c,struct.pack('<4h',1100,0,0,0))
+      put(fp1_3+0x28,0xf); put(fp1_3+0x34,1)
+     for fi in (4,5,6):
+      fp1=call(0x448500,p,1,fi)
+      if fp1:
+       u.mem_write(fp1+0xb,bytes([1,0,0]))
+       put(fp1+0x34,0x20201)
+     for fi in (7,8):
+      fp1=call(0x448500,p,1,fi)
+      if fp1:
+       u.mem_write(fp1+6,struct.pack('<h',2))
+       u.mem_write(fp1+0xb,bytes([1,0,0]))
+       put(fp1+0x34,0x20201)
+     for fi in (3,4,5,6,7):
+      fp2=call(0x448500,p,2,fi)
+      if fp2:put(fp2+0x34,0x10101)
+     # 4. Fix Munak hitstun (mot 23/24/25) to match Swordman (crouch hitstun mot 25 gets f34=2 & never wipes gravity).
+     for hm in (23,24,25):
+      hf0=call(0x448500,p,hm,0); hf1=call(0x448500,p,hm,1)
+      hf2=call(0x448500,p,hm,2); hf3=call(0x448500,p,hm,3); hf4=call(0x448500,p,hm,4)
+      if hf0 and hf1 and hf2 and hf3 and hf4:
+       post=2 if hm==25 else 1
+       u.mem_write(hf0+6,struct.pack('<h',3)); u.mem_write(hf0+0xa,bytes([255,1,0,0]))
+       u.mem_write(hf0+0x11,bytes([1])); u.mem_write(hf0+0x18,bytes([1,3])); put(hf0+0x28,0); put(hf0+0x34,post,0xa,0)
+       u.mem_write(hf1+6,struct.pack('<h',-1)); u.mem_write(hf1+0xa,bytes([0,2,1,0])); u.mem_write(hf1+0x18,bytes([0,0])); put(hf1+0x28,0); put(hf1+0x34,post)
+       u.mem_write(hf2+6,struct.pack('<h',2)); put(hf2+0x28,0x3); put(hf2+0x34,post)
+       u.mem_write(hf3+6,struct.pack('<h',2)); u.mem_write(hf3+0x18,bytes([0,0])); put(hf3+0x28,0); put(hf3+0x34,post)
+       u.mem_write(hf4+6,struct.pack('<h',2)); u.mem_write(hf4+0xb,bytes([0,13 if hm==25 else 0,0])); u.mem_write(hf4+0x18,bytes([0,0])); put(hf4+0x28,0xf if hm==25 else 0); put(hf4+0x34,post)
+     if mtbl and ftbl:
+      c36,_,off36=read(mtbl+36*12,3)
+      c37,_,off37=read(mtbl+37*12,3)
+      c7,_,off7=read(mtbl+7*12,3)
+      c6,_,off6=read(mtbl+6*12,3)
+      c70,_,off70=read(mtbl+70*12,3)
+      # Build separate Neutral (mot 36), Back (mot 37), Forward (mot 35), & Double Jumps (mot 38/39),
+      # plus grounded Crouch Z (mot 4), Crouch X (mot 5/6), and Air Z (mot 7 @ off6).
+      if c36>=8 and c37==5:
+       jmp_tpl=bytes(u.mem_read(ftbl+off37*300,5*300))
+       def _write_munak_jump(dst_off,vx,vy,ay=150,is_dj=False):
+        u.mem_write(ftbl+dst_off*300,jmp_tpl)
+        f0=ftbl+dst_off*300
+        u.mem_write(f0+6,struct.pack('<h',2))
+        u.mem_write(f0+0x2c,struct.pack('<4h',vx,vy,0,ay))
+        u.mem_write(f0+0xa,bytes([0 if is_dj else 255,1,0,0]))
+        u.mem_write(f0+0x11,bytes([0 if is_dj else 1]))
+        u.mem_write(f0+0x18,bytes([1,0 if is_dj else 3]))
+        put(f0+0x28,0xf); put(f0+0x34,4,0,0 if is_dj else 1)
+        for afi in (1,2):
+         af=ftbl+(dst_off+afi)*300
+         u.mem_write(af+6,struct.pack('<h',4))
+         u.mem_write(af+0xb,bytes([1 if afi==1 else 2,0 if afi==1 else 1,3]))
+         put(af+0x28,0); put(af+0x34,4,0,1)
+        f3=ftbl+(dst_off+3)*300; f4=ftbl+(dst_off+4)*300
+        u.mem_write(f3+6,struct.pack('<h',3)); u.mem_write(f3+0xb,bytes([1,0,0])); put(f3+0x28,0xf); put(f3+0x34,1,0,0)
+        u.mem_write(f4+6,struct.pack('<h',3)); u.mem_write(f4+0xb,bytes([0,0,0])); put(f4+0x28,0); put(f4+0x34,1,0,1)
+       _write_munak_jump(off36,0,-2800,150,False)     # mot 36: Neutral Jump
+       _write_munak_jump(off37,-600,-2800,150,False)  # mot 37: Back Jump
+       put(mtbl+36*12,5,0,off36)
+       put(mtbl+37*12,5,0,off37)
+       fp12=call(0x448500,p,12,0)
+       fp17=call(0x448500,p,17,0)
+       bi_cr_m=145
+       if fp12 and c7>=5:
+        if btbl and read(fp12+0xfc)[0]:
+         bi=signed32(read(fp12+0x100)[0])
+         if bi>0:
+          bi_cr_m=bi
+          u.mem_write(btbl+bi*8,struct.pack('<4h',-40,-65,38,0))
+        f12_raw=bytes(u.mem_read(fp12,300))
+        # Real low crouching squat animation: mot 12 (spr 115) -> mot 13 (spr 116) -> mot 14 (spr 115 -> 0)
+        # All crouch states (12, 13, 14 f00, 25, 45) share bi_cr_m (-40,-65,38,0) so Prontera Horse Knight passes overhead!
+        u.mem_write(fp12,struct.pack('<h',115))
+        u.mem_write(fp12+6,struct.pack('<h',2))
+        u.mem_write(fp12+0xa,bytes([255,0,13,0]))
+        u.mem_write(fp12+0x11,bytes([1]))
+        u.mem_write(fp12+0x18,bytes([1,3]))
+        put(fp12+0x28,0xf); put(fp12+0x34,2,0xa,1)
+        m13_0=ftbl+off7*300; m13_1=ftbl+(off7+1)*300
+        u.mem_write(m13_0,f12_raw); u.mem_write(m13_0,struct.pack('<h',116)); u.mem_write(m13_0+6,struct.pack('<h',1))
+        u.mem_write(m13_0+0xa,bytes([255,1,0,0])); u.mem_write(m13_0+0x11,bytes([1])); u.mem_write(m13_0+0x18,bytes([0,3]))
+        put(m13_0+0x28,0xf); put(m13_0+0x34,2,0xa,1)
+        u.mem_write(m13_1,f12_raw); u.mem_write(m13_1,struct.pack('<h',116)); u.mem_write(m13_1+6,struct.pack('<h',-1))
+        u.mem_write(m13_1+0xa,bytes([0,2,1,0])); u.mem_write(m13_1+0x11,bytes([0])); u.mem_write(m13_1+0x18,bytes([0,0]))
+        put(m13_1+0x28,0); put(m13_1+0x34,2,0,1)
+        put(mtbl+13*12,2,0,off7)
+        m14_0=ftbl+(off36+5)*300; m14_1=ftbl+(off36+6)*300
+        u.mem_write(m14_0,f12_raw); u.mem_write(m14_0,struct.pack('<h',115)); u.mem_write(m14_0+6,struct.pack('<h',2))
+        u.mem_write(m14_0+0xa,bytes([255,1,0,0])); u.mem_write(m14_0+0x11,bytes([1])); u.mem_write(m14_0+0x18,bytes([1,3]))
+        put(m14_0+0x28,0xf); put(m14_0+0x34,1,0xa,1)
+        u.mem_write(m14_1,f12_raw); u.mem_write(m14_1,struct.pack('<h',0)); u.mem_write(m14_1+6,struct.pack('<h',2))
+        u.mem_write(m14_1+0xa,bytes([0,0,0,0])); u.mem_write(m14_1+0x11,bytes([0])); u.mem_write(m14_1+0x18,bytes([1,0]))
+        put(m14_1+0x28,0); put(m14_1+0x34,1,0,1)
+        put(mtbl+14*12,2,0,off36+5)
+        # Ensure Crouch Hitstun (mot 25) also uses low crouch hurtbox bi_cr_m!
+        c25_m,_,off25_m=read(mtbl+25*12,3)
+        for fi in range(min(c25_m,5)):
+         put(ftbl+(off25_m+fi)*300+0xfc,1,bi_cr_m,0xffffffff,0xffffffff)
+       if fp17 and fp12 and c7>=5 and c6>=2:
+        f17_raw=bytes(u.mem_read(fp17,300))
+        f12_raw=bytes(u.mem_read(fp12,300))
+        # Stand/Air Guard (mot 44/46 @ off7+3..+4)
+        mg_0=ftbl+(off7+3)*300; mg_1=ftbl+(off7+4)*300
+        u.mem_write(mg_0,f17_raw); u.mem_write(mg_0,struct.pack('<h',1)); u.mem_write(mg_0+6,struct.pack('<h',2))
+        u.mem_write(mg_0+0xa,bytes([255,1,0,0])); u.mem_write(mg_0+0x11,bytes([1])); u.mem_write(mg_0+0x18,bytes([1,3]))
+        put(mg_0+0x28,0xf); put(mg_0+0x34,1,0xa,0)
+        u.mem_write(mg_1,f17_raw); u.mem_write(mg_1,struct.pack('<h',1)); u.mem_write(mg_1+6,struct.pack('<h',-1))
+        u.mem_write(mg_1+0xa,bytes([0,2,1,0])); u.mem_write(mg_1+0x11,bytes([0])); u.mem_write(mg_1+0x18,bytes([1,0]))
+        put(mg_1+0x28,0xf); put(mg_1+0x34,1,0,1)
+        put(mtbl+44*12,2,0,off7+3); put(mtbl+46*12,2,0,off7+3)
+        # Crouching Guard (mot 45 @ off6+0..+1) using low crouch squat spr 116 & low crouch hurtbox bi_cr_m!
+        cg_0=ftbl+off6*300; cg_1=ftbl+(off6+1)*300
+        u.mem_write(cg_0,f12_raw); u.mem_write(cg_0,struct.pack('<h',116)); u.mem_write(cg_0+6,struct.pack('<h',2))
+        u.mem_write(cg_0+0xa,bytes([255,1,0,0])); u.mem_write(cg_0+0x11,bytes([1])); u.mem_write(cg_0+0x18,bytes([1,3]))
+        put(cg_0+0x28,0xf); put(cg_0+0x34,2,0xa,0)
+        u.mem_write(cg_1,f12_raw); u.mem_write(cg_1,struct.pack('<h',116)); u.mem_write(cg_1+6,struct.pack('<h',-1))
+        u.mem_write(cg_1+0xa,bytes([0,2,1,0])); u.mem_write(cg_1+0x11,bytes([0])); u.mem_write(cg_1+0x18,bytes([1,0]))
+        put(cg_1+0x28,0xf); put(cg_1+0x34,2,0,1)
+        put(mtbl+45*12,2,0,off6)
+       # Use Munak's spare frame slots freed from mot 70 (off70+12..+26) for Forward Jump (mot 35)
+       # and Double Jumps (mot 38/39). Do NOT invent synthetic Crouch Z/X or Air Z/X attacks!
+       f70_34_saved=bytes(u.mem_read(ftbl+(off70+34)*300,300)) if c70>=35 else None
+       if c70>=35 and fp12:
+        _write_munak_jump(off70+12,700,-2800,150,False)  # mot 35: Forward Jump (5f @ +12..+16)
+        put(mtbl+35*12,5,0,off70+12)
+        _write_munak_jump(off70+17,650,-2500,150,True)   # mot 38: Forward Double Jump (5f @ +17..+21)
+        put(mtbl+38*12,5,0,off70+17)
+        _write_munak_jump(off70+22,0,-2500,150,True)     # mot 39: Neutral Double Jump (5f @ +22..+26)
+        put(mtbl+39*12,5,0,off70+22)
+        # Preserve original Spinning Barrage (mot 81 <- mot 3) & Spirit Tempest (mot 83 <- mot 4 f10..f30),
+        # clear enemy-AI op-5 repeat loops (f06 & f18) so neither skill ever hangs, and zero unused
+        # synthetic slots (4..9) so we never invent fake moves or duplicate skills on basic buttons!
+        if read(mtbl+83*12)[0]==0 and read(mtbl+4*12)[0]>0:
+         c3_m,u3_m,o3_m=read(mtbl+3*12,3)
+         c4_m,u4_m,o4_m=read(mtbl+4*12,3)
+         if c3_m>=31:
+          put(mtbl+81*12,c3_m,u3_m,o3_m)
+          u.mem_write(ftbl+(o3_m+6)*300+0xb,bytes([1,0,0]))
+          u.mem_write(ftbl+(o3_m+18)*300+0xb,bytes([1,0,0]))
+         else:
+          u.mem_write(mtbl+81*12,bytes(u.mem_read(mtbl+3*12,12)))
+         if c4_m>=31:
+          put(mtbl+83*12,c4_m-10,u4_m,o4_m+10)
+          u.mem_write(ftbl+(o4_m+18)*300+0xb,bytes([1,0,0]))
+         else:
+          u.mem_write(mtbl+83*12,bytes(u.mem_read(mtbl+4*12,12)))
+         u.mem_write(mtbl+3*12,bytes(u.mem_read(mtbl+2*12,12)))
+        # Clear unused crouch normal slots (4..6) — EX3 falls back cleanly to Z/X.
+        # Give air normal slots (7..9) a safe 2-frame "continue falling & land" fallback (@ off6+2..+3)
+        # so pressing Z/X in midair never freezes on an empty motion and never invents fake attacks!
+        for zm in (4,5,6):
+         put(mtbl+zm*12,0,0,0)
+        if c6>=4:
+         f12_raw_af=bytes(u.mem_read(fp12,300))
+         af0=ftbl+(off6+2)*300; af1=ftbl+(off6+3)*300
+         u.mem_write(af0,f12_raw_af); u.mem_write(af0,struct.pack('<h',97)); u.mem_write(af0+6,struct.pack('<h',3))
+         u.mem_write(af0+0xa,bytes([0,2,0,1])); u.mem_write(af0+0x11,bytes([0])); u.mem_write(af0+0x18,bytes([1,0]))
+         put(af0+0x28,0); put(af0+0x34,4,0,1); put(af0+0xc4,0,0xffffffff); put(af0+0x120,0,0xffffffff,0xffffffff)
+         u.mem_write(af1,f12_raw_af); u.mem_write(af1,struct.pack('<h',1)); u.mem_write(af1+6,struct.pack('<h',2))
+         u.mem_write(af1+0xa,bytes([0,0,0,0])); u.mem_write(af1+0x11,bytes([0])); u.mem_write(af1+0x18,bytes([1,0]))
+         put(af1+0x28,0xf); put(af1+0x34,1,0,1); put(af1+0xc4,0,0xffffffff); put(af1+0x120,0,0xffffffff,0xffffffff)
+         for zm in (7,8,9):
+          put(mtbl+zm*12,2,0,off6+2)
+      # Map missing system/stage motions only (do NOT duplicate skills on mot 7/8/9).
+      for dst_m,src_m in ((50,36),(52,230),(220,230),(221,32),(227,230),(232,231),(233,150),(234,230),(235,230)):
+       if read(mtbl+src_m*12)[0]>0 and read(mtbl+dst_m*12)[0]==0:
+        u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
+     fp71_4=call(0x448500,p,71,4)
+     if fp71_4:u.mem_write(fp71_4+0x2c,struct.pack('<4h',650,-2300,0,150))
+     for lfi,ldur in ((7,3),(8,3),(9,3),(10,3),(11,4)):
+      lfp=call(0x448500,p,71,lfi)
+      if lfp:u.mem_write(lfp+6,struct.pack('<h',ldur))
+     # Tighten Munak's authentic Charm Dash (mot 70) and end cleanly on f11 (no invented hitboxes).
+     for m70_f,m70_d in ((0,3),(1,3),(2,3),(3,2),(4,2),(5,2),(6,3),(7,3),(8,3),(9,3),(10,3)):
+      fp70=call(0x448500,p,70,m70_f)
+      if fp70:u.mem_write(fp70+6,struct.pack('<h',m70_d))
+     fp70_6=call(0x448500,p,70,6)
+     if fp70_6:u.mem_write(fp70_6+0x2c,struct.pack('<4h',1800,0,0,0))
+     fp70_10=call(0x448500,p,70,10)
+     if fp70_10:u.mem_write(fp70_10+0xb,bytes([1,0,0]))
+     fp70_11=call(0x448500,p,70,11)
+     if fp70_11 and f70_34_saved and mtbl and read(mtbl+70*12)[0]>12:
+      u.mem_write(fp70_11,f70_34_saved)
+      u.mem_write(fp70_11,struct.pack('<h',114))
+      u.mem_write(fp70_11+6,struct.pack('<h',2))
+      u.mem_write(fp70_11+0xb,bytes([0,0,0]))
+      put(fp70_11+0x28,0xf); put(fp70_11+0x34,1,0,1)
+      _,u70,o70=read(mtbl+70*12,3)
+      put(mtbl+70*12,12,u70,o70)
+     mf9=call(0x448500,p,26,9);mf11=call(0x448500,p,26,11);mf24=call(0x448500,p,26,24)
+     if mf9 and mf24:
+      u.mem_write(mf9+0xb,bytes([7,24,0]))
+      u.mem_write(mf24,struct.pack('<h',27));u.mem_write(mf24+6,struct.pack('<h',120));u.mem_write(mf24+0xb,bytes([6,255,0]))
+     # Fix Munak mot 26 (normal knockdown) f11 op-5 infinite lying loop (end=(5,10,0) -> (1,0,0))
+     # and crisp ground-bounce gravity (ay=16 -> 80) + knockdown lying holds on both mot 26 & 27!
+     if mf11:u.mem_write(mf11+0xb,bytes([1,0,0]))
+     for km_m in (26,27):
+      kf4=call(0x448500,p,km_m,4)
+      if kf4:
+       put(kf4+0x34,4)
+       u.mem_write(kf4+0x2c,struct.pack('<4h',0,-320,0,80))
+      for kfi,kdur in ((6,8),(7,8),(8,8)):
+       kfp=call(0x448500,p,km_m,kfi)
+       if kfp:u.mem_write(kfp+6,struct.pack('<h',kdur))
+     # Fix Munak mot 27 (air-hit/juggle knockdown) infinite lying loop (f10 end=(2,9,0) -> (1,0,0))
+     # so getup frames f11..f22 run cleanly, and replace mot 28 (Air Recovery, which was a copy of
+     # mot 27 with the same infinite loop!) with a real 5-frame air recovery hop from mot 37.
+     m27_f10=call(0x448500,p,27,10)
+     if m27_f10:u.mem_write(m27_f10+0xb,bytes([1,0,0]))
+     if mtbl and ftbl:
+      c28,_,off28=read(mtbl+28*12,3)
+      c37_now,_,off37_now=read(mtbl+37*12,3)
+      if c28>5 and c37_now==5:
+       rec_bytes=bytes(u.mem_read(ftbl+off37_now*300,5*300))
+       u.mem_write(ftbl+off28*300,rec_bytes)
+       r0=ftbl+off28*300
+       u.mem_write(r0+6,struct.pack('<h',3))
+       u.mem_write(r0+0x2c,struct.pack('<2h',-450,-1050))
+       u.mem_write(r0+0x32,struct.pack('<h',64))
+       put(r0+0x28,0xf); put(r0+0x34,4,0xa,0)
+       for rfi in (1,2):
+        rf=ftbl+(off28+rfi)*300
+        u.mem_write(rf+6,struct.pack('<h',3))
+        put(rf+0x34,4); put(rf+0x3c,1)
+       put(mtbl+28*12,5,0,off28)
+    except Exception as err:
+     print("secret-fix: Munak DAT patch skipped",err)
 
  def _tick_secret_player_fixes(slot_bits):
   """Per-tick player-only fixes and skill-level scaling for Doppelganger & Kafra."""
@@ -2388,8 +3017,8 @@ if __name__=='__main__':
     else:
      _kafra_air_ticks[s]=0
     # 4. Kafra Dry Branch (mot 90) & Shadow Branch (mot 93):
-    #    - Dry Branch throws the Dead Branch (r1) + cycles 4 damaging summons once per cast (r2).
-    #    - Shadow Branch unleashes BOTH Cleaver Flurry Clone (r1) AND Cleaver Shockwave (r2).
+    #    - Dry Branch throws the Dead Branch (r1) + cycles Kafra Clones & Giant Falling Blades (r2).
+    #    - Shadow Branch summons TWO attacking Kafra Clones flanking rear & front (r1 + r2).
     bp=_kafra_branch_patch[s]
     if bp:
      r1_addr,r2_addr,br_off,summon_offs=bp
@@ -2403,10 +3032,31 @@ if __name__=='__main__':
      elif act==93 and frm==0:
       if not _kafra_branch_armed[s]:
        _kafra_branch_armed[s]=True
-       u.mem_write(r1_addr,struct.pack('<H',summon_offs[4]))  # Rear Cleaver Shockwave (mot 60 @ -100)
-       u.mem_write(r2_addr,struct.pack('<H',summon_offs[0]))  # Front Cleaver Shockwave (mot 60 @ +80)
+       u.mem_write(r1_addr,struct.pack('<H',summon_offs[4]))  # Rear Attacking Kafra Clone (mot 86 @ -130)
+       u.mem_write(r2_addr,struct.pack('<H',summon_offs[0]))  # Front Attacking Kafra Clone (mot 86 @ +10)
      elif act not in (90,93):
       _kafra_branch_armed[s]=False
+   elif j in (16,17):
+    # - Both Bongun (16) and Munak (17) now use native airborne flags (f34=4, f3c=1) for double jump,
+    #   air attacks (mot 7/8/9), and air guard.
+    # - Safety net: if any hitstun/transition ever leaves y < 0 in mot 0 or in a falling loop with
+    #   zeroed gravity (vy<=0 and ay==0 in physics block FUN_00453120(p+0xb8)), restore gravity so
+    #   neither character can ever float in midair without falling!
+    # - Drain Air Guard gauge cleanly if C is released midair.
+    py=signed32(read(p+0x9c)[0])
+    if py<0 and act in (0,12,13,14,27,28,35,36,37,38,39):
+     vb=call(0x453120,p+0xb8)
+     if act in (0,12,13,14):
+      fall_f=10 if j==16 else 1
+      u.mem_write(p+0x60,bytes([36,fall_f]));put(p+0x6c,0)
+      if vb:
+       if signed32(read(vb+4)[0])<=0:put(vb+4,300)
+       if signed32(read(vb+12)[0])<=0:put(vb+12,150)
+     elif vb and signed32(read(vb+4)[0])==0 and signed32(read(vb+12)[0])==0:
+      put(vb+4,300); put(vb+12,150)
+    elif act==46 and (bits&64)==0 and st_p:
+     gd=signed32(read(st_p+0x28)[0])
+     if gd>0:put(st_p+0x28,max(0,gd-4))
 
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
@@ -3163,6 +3813,15 @@ if __name__=='__main__':
   put(gate+0xd000+0x504,0)
   return bytes(u.mem_read(gate+0xd000,0x660))
 
+ _cheat_chars_unlocked=[False]
+ _CHEAT_HOLD_SECONDS=5.0
+ def _play_cheat_unlock_se():
+  if 'window' not in globals():return
+  try:
+   data=effect_bytes('new_skill.wav')
+   if data:window.playCue(13,data,len(data),0)
+  except Exception:pass
+
  def _pick_guest_character(title="CHARACTER",allow_save_toggle=False):
   import json as _json
   if 'import_legacy_characters' in globals():
@@ -3174,6 +3833,8 @@ if __name__=='__main__':
    (10,"Acolyte M"),(11,"Acolyte F"),(12,"Thief M"),(13,"Thief F"),
    (14,"Doppelganger"),(15,"Kafra"),
   ]
+  if _cheat_chars_unlocked[0]:
+   jobs.extend([(16,"Bongun"),(17,"Munak")])
   brief_cache={}
   def _slot_info(jid,snum):
    key=(jid,snum)
@@ -3194,6 +3855,7 @@ if __name__=='__main__':
     if "use_local" in d:use_local=bool(d["use_local"])
    except Exception:pass
   cur=0;prev=0x3ffff;cache=ex3ui.SceneCache(8)
+  v_hold_since=None;unlock_msg="";unlock_until=0.0
   n_rows=6 if allow_save_toggle else 5
   window.caption(b"Character   |   Left / Right change   |   Z confirm   |   X back")
   while True:
@@ -3203,6 +3865,23 @@ if __name__=='__main__':
    if k&0x40000:time.sleep(0.016);continue
    if k&0x10000:k=(k&~0x10000)|32
    pr=k&~prev;prev=k
+   if (k&128) and not (k&0x50000) and not _cheat_chars_unlocked[0]:
+    if v_hold_since is None:v_hold_since=t0
+    elif t0-v_hold_since>=_CHEAT_HOLD_SECONDS:
+     _cheat_chars_unlocked[0]=True
+     jobs.extend([(16,"Bongun"),(17,"Munak")])
+     ji=len(jobs)-2
+     v_hold_since=None
+     unlock_msg="Bongun & Munak unlocked!"
+     unlock_until=t0+4.0
+     _play_cheat_unlock_se()
+     if hasattr(window,"showToast"):
+      try:window.showToast(b"Secret unlocked: Bongun & Munak!")
+      except Exception:pass
+   else:
+    v_hold_since=None
+   if unlock_until and t0>=unlock_until:
+    unlock_msg="";unlock_until=0.0
    found_sv,brief=_slot_info(jobs[ji][0],sl)
    if pr&4:cur=(cur-1)%n_rows
    elif pr&8:cur=(cur+1)%n_rows
@@ -3245,7 +3924,7 @@ if __name__=='__main__':
     rows.append(f"< Local Save: {sv_lbl} >")
    rows.extend(["Continue","Back"])
    raw=bytearray(render())
-   sc=cache.get((cur,ji,sl,nm,use_local if allow_save_toggle else None,brief),lambda:ex3ui.multiplayer.paint_menu(rows,cur,"","",title_override=title))
+   sc=cache.get((cur,ji,sl,nm,use_local if allow_save_toggle else None,brief,unlock_msg),lambda:ex3ui.multiplayer.paint_menu(rows,cur,unlock_msg,"",title_override=title))
    ex3ui.present(raw,sc)
    window.present((c.c_char*len(raw)).from_buffer(raw))
    time.sleep(max(0,t0+1/60-time.monotonic()))
@@ -4334,9 +5013,10 @@ if __name__=='__main__':
      if j is not None and j not in portraits_final and ensure_sheet_portrait(j):
       portraits[j]=hd_small[j]
       portraits_final.add(j)
-   _j0=_selected_leader_job[0] if _selected_leader_job[0] in ex3ui.data.JOBS else read(0x25109c8)[0]
-   if _j0 not in ex3ui.data.JOBS:put(0x25109c8,2);_j0=2
-   model=ex3ui.party.PartySetup(slots,_j0)
+   _vis=ex3ui.data.visible_jobs(_cheat_chars_unlocked[0])
+   _j0=_selected_leader_job[0] if _selected_leader_job[0] in _vis else read(0x25109c8)[0]
+   if _j0 not in _vis:put(0x25109c8,2);_j0=2
+   model=ex3ui.party.PartySetup(slots,_j0,cheat_unlocked=_cheat_chars_unlocked[0])
    sync_sheet_portraits()
    found=[(s,info.name,info.level) for s in ex3ui.data.SLOTS if (info:=slots.info(model.rows[0]['job'],s)).exists]
    print('party saves',model.rows[0]['job'],found)
@@ -4395,12 +5075,31 @@ if __name__=='__main__':
    while True:
     window.caption(b"Party setup   |   Up/Down field   |   Left/Right change   |   Z start   |   X back / remove")
     previous=0x3ffff
+    v_hold_since=None
+    banner_until=0.0
     while True:
      key=window.pollKeys()
      if key<0:raise SystemExit
      esc_pressed=bool((key&0x10000) and not (previous&0x10000))
      pressed=0 if key&0x50000 else key&~previous&0x3f
      previous=key
+     now_t=time.monotonic()
+     if (key&128) and not (key&0x50000) and not model.cheat_unlocked:
+      if v_hold_since is None:v_hold_since=now_t
+      elif now_t-v_hold_since>=_CHEAT_HOLD_SECONDS:
+       _cheat_chars_unlocked[0]=True
+       model.unlock_cheat()
+       v_hold_since=None
+       banner_until=now_t+4.0
+       _play_cheat_unlock_se()
+       if hasattr(window,"showToast"):
+        try:window.showToast(b"Secret unlocked: Bongun & Munak!")
+        except Exception:pass
+     else:
+      v_hold_since=None
+     if banner_until and now_t>=banner_until:
+      model.banner=''
+      banner_until=0.0
      action=model.handle(pressed)
      if esc_pressed or action=='back':
       save_temp.cleanup();raise SystemExit(73)

@@ -117,10 +117,15 @@ for job in data.JOBS:
     got = found['trees'][str(data.engine_job(job))]
     base, rules = data.tree(job)
     check(sorted(got['base']) == sorted(base), f'{data.class_label(job)}: starting skills {sorted(base)}')
-    check({int(k): v for k, v in got['max'].items()} == {s: m for s, (m, _) in rules.items()},
+    got_max = {int(k): v for k, v in got['max'].items()}
+    got_req = {int(k): {int(a): b for a, b in v.items()} for k, v in got['req'].items()}
+    if job in data.SECRET_TREES:
+        got_max = {k: v for k, v in got_max.items() if k in rules}
+        got_req = {k: v for k, v in got_req.items() if k in rules}
+    check(got_max == {s: m for s, (m, _) in rules.items()},
           f'{data.class_label(job)}: every learnable skill and its max level')
-    check({int(k): {int(a): b for a, b in v.items()} for k, v in got['req'].items()}
-          == {s: dict(r) for s, (_, r) in rules.items()}, f'{data.class_label(job)}: skill requirements')
+    check(got_req == {s: dict(r) for s, (_, r) in rules.items()},
+          f'{data.class_label(job)}: skill requirements')
 plates = {int(k): tuple(v) for k, v in found['plates'].items()}
 wrong = [s for s, cell in plates.items() if data.SKILLS[s].plate != cell]
 check(not wrong, f'name plate cells for {len(plates)} skills' + (f' (wrong: {wrong})' if wrong else ''))

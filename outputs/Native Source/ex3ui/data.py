@@ -14,11 +14,19 @@ CLASS_NAMES = ('Swordman', 'Archer', 'Magician', 'Merchant', 'Acolyte', 'Thief')
 STATS = ('STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK')
 THRESHOLDS = (0, 5, 10, 11, 20, 30, 40, 60)
 STANDARD_JOBS = tuple(range(2, 14))
-SECRET_JOBS = (14, 15)
-SECRET_CHARA_ID = {14: 68, 15: 117}   # EX3 Chara_File.fob IDs: Doppelganger=68, Kafra=117
-SECRET_ENGINE_JOB = {14: 2, 15: 3}    # EX3 save/stat host job: Swordman M=2, Swordman F=3
+SECRET_JOBS = (14, 15, 16, 17)
+CHEAT_SECRET_JOBS = (16, 17)                          # Hidden in character select until hold-V (5s) cheat code
+SECRET_CHARA_ID = {14: 68, 15: 117, 16: 33, 17: 36}   # EX3 Chara_File.fob IDs: Doppelganger=68, Kafra=117, Bongun=33, Munak=36
+SECRET_ENGINE_JOB = {14: 2, 15: 3, 16: 2, 17: 3}      # EX3 save/stat host job: Swordman M=2, Swordman F=3
 JOBS = STANDARD_JOBS + SECRET_JOBS
 SLOTS = (1, 2, 3)
+
+
+def visible_jobs(cheat_unlocked=False):
+    """Jobs shown in character select (Bongun & Munak stay hidden until cheat_unlocked)."""
+    if cheat_unlocked:
+        return JOBS
+    return tuple(j for j in JOBS if j not in CHEAT_SECRET_JOBS)
 
 CLASS_BLURB = (
     'Steady front-line fighter. Heavy sword combos, Bash and Magnum Break.',
@@ -31,6 +39,8 @@ CLASS_BLURB = (
 SECRET_BLURB = {
     14: 'Secret boss fighter. Super Armor, sword waves, Provoke clowns & Mad Clowns.',
     15: 'Secret boss fighter. Super Armor, Cart attacks, Kafra CORP & Dry Branch.',
+    16: 'Playable Payon jiangshi brawler. Heavy leaps, Dropkicks & Payon Seal Burst.',
+    17: 'Playable Payon spirit striker. Fast claw flurries, spinning barrages & Spirit Tempest.',
 }
 
 
@@ -53,9 +63,9 @@ def class_index(job):
 
 
 def is_male(job):
-    if job == 14:
+    if job in (14, 16):
         return True
-    if job == 15:
+    if job in (15, 17):
         return False
     return job % 2 == 0
 
@@ -65,6 +75,10 @@ def class_name(job):
         return 'Doppelganger'
     if job == 15:
         return 'Kafra'
+    if job == 16:
+        return 'Bongun'
+    if job == 17:
+        return 'Munak'
     if job in (0, 1):
         return 'Novice'
     idx = class_index(job)
@@ -258,15 +272,54 @@ SECRET_SKILLS = {
     )},
     15: {s.sid: s for s in (
         Skill(5,  'Service Mastery', None, 'passive', None,   'Boosts Kafra cleaver, cart & boss skill damage (+3%/Lv).'),
-        Skill(8,  'Cleaver Break',   None, 'active',  '236A', 'Massive spinning cleaver blast that cuts through foes ahead.'),
-        Skill(9,  'Energy Bomb',     None, 'active',  '236B', 'Fires a devastating high-impact energy orb straight ahead.'),
-        Skill(3,  'Dry Branch',      None, 'active',  '623A', 'Throws two Dead Branches that burst into chaotic allied summons on impact.'),
+        Skill(8,  'Cleaver Break',   None, 'active',  '236A', 'Massive giant cleaver smash (700 base power) that crushes foes ahead.'),
+        Skill(9,  'Energy Bomb',     None, 'active',  '236B', 'Close-range energy aura explosion around Kafra that blasts and launches nearby foes.'),
+        Skill(3,  'Dry Branch',      None, 'active',  '623A', 'Throws a Dead Branch that summons an allied Kafra clone or giant falling blade.'),
         Skill(7,  'Storage Vigor',   None, 'passive', None,   'Passively accelerates Kafra HP and SP recovery.'),
         Skill(2,  'Express Service', None, 'passive', None,   'Keeps HP and SP regenerating while moving and dashing.'),
         Skill(10, 'Cart Slow',       None, 'active',  '22A',  'Drops a heavy Kafra shockwave that slows nearby enemies.'),
         Skill(11, 'Reign of Blades', None, 'active',  '22B',  'Rains a storm of blades down across the battlefield.'),
-        Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: invulnerable shadow vanish that summons two allied Kafra clones.'),
+        Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: invulnerable shadow vanish that summons two attacking Kafra clones.'),
     )},
+    16: {s.sid: s for s in (
+        Skill(5,  'Jiangshi Mastery', None, 'passive', None,   'Boosts Bongun claw, leap & talisman skill damage (+3%/Lv).'),
+        Skill(8,  'Talisman Strike',  None, 'active',  '236A', 'Backstep into a charged spiritual palm strike that launches foes.'),
+        Skill(3,  'Backflip Vault',   None, 'active',  '623A', 'Evasive spinning backflip kick that knocks enemies back.'),
+        Skill(7,  'Spirit Vitality',  None, 'passive', None,   'Passively accelerates Bongun HP and SP recovery while resting.'),
+        Skill(2,  'Hopping Rhythm',   None, 'passive', None,   'Keeps HP and SP regenerating while hopping across the stage.'),
+        Skill(10, 'Flying Dropkick',  None, 'active',  '22A',  'Diving flying dropkick that crashes into enemies ahead.'),
+        Skill(11, 'Earthquake Leap',  None, 'active',  '22B',  'Heavy leaping ground smash that launches nearby foes.'),
+        Skill(4,  'Payon Seal Rush',  None, 'active',  '623B', 'Signature ultimate: high-speed Payon sprint straight into Earthquake Leap.'),
+    )},
+    17: {s.sid: s for s in (
+        Skill(5,  'Spirit Mastery',   None, 'passive', None,   'Boosts Munak claw, barrage & talisman skill damage (+3%/Lv).'),
+        Skill(8,  'Spinning Barrage', None, 'active',  '236A', 'Six-hit spinning claw barrage that chains into a heavy slam on hit.'),
+        Skill(9,  'Spirit Tempest',   None, 'active',  '236B', 'Relentless whirlwind barrage finished with an overhead launch slam.'),
+        Skill(7,  'Soul Vitality',    None, 'passive', None,   'Passively accelerates Munak HP and SP recovery while resting.'),
+        Skill(2,  'Floating Grace',   None, 'passive', None,   'Keeps HP and SP regenerating while gliding across battle.'),
+        Skill(10, 'Charm Dash',       None, 'active',  '22A',  'Swift talisman lunge that darts quickly past enemy lines.'),
+        Skill(11, 'Leaping Pounce',   None, 'active',  '22B',  'Springing three-hit claw pounce that knocks foes back.'),
+    )},
+}
+
+# Authentic subset trees for playable enemy characters (no invented/duplicate skills;
+# every skill ID, max level, and prerequisite matches EX3's native Swordman tree).
+SECRET_TREES = {
+    16: ((5, 7, 10), {
+        5: (10, ()), 7: (10, ()), 10: (10, ()),
+        8: (10, ((5, 3),)),
+        2: (10, ((7, 3),)),
+        11: (10, ((10, 3),)),
+        4: (10, ((11, 3),)),
+        3: (10, ((10, 3), (8, 3))),
+    }),
+    17: ((5, 7, 10), {
+        5: (10, ()), 7: (10, ()), 10: (10, ()),
+        8: (10, ((5, 3),)),
+        9: (10, ((8, 3),)),
+        2: (10, ((7, 3),)),
+        11: (10, ((10, 3),)),
+    }),
 }
 
 SECRET_SKILL_NOTES = {
@@ -292,6 +345,25 @@ SECRET_SKILL_NOTES = {
         11: 'Unlocks Reign of Blades (76-130% power by Lv).',
         4: 'Unlocks Shadow Dry Branch (76-130% power by Lv).',
     },
+    16: {
+        5: 'Up to +30% ATK at Lv 10.',
+        8: 'Unlocks Talisman Strike (76-130% power by Lv).',
+        3: 'Unlocks Backflip Vault (76-130% power by Lv).',
+        7: 'Stacks with Sit / Rest.',
+        2: 'Active while hopping/walking.',
+        10: 'Unlocks Flying Dropkick (76-130% power by Lv).',
+        11: 'Unlocks Earthquake Leap (76-130% power by Lv).',
+        4: 'Unlocks Payon Seal Rush (76-130% power by Lv).',
+    },
+    17: {
+        5: 'Up to +30% ATK at Lv 10.',
+        8: 'Unlocks Spinning Barrage (76-130% power by Lv).',
+        9: 'Unlocks Spirit Tempest (76-130% power by Lv).',
+        7: 'Stacks with Sit / Rest.',
+        2: 'Active while moving.',
+        10: 'Unlocks Charm Dash (76-130% power by Lv).',
+        11: 'Unlocks Leaping Pounce (76-130% power by Lv).',
+    },
 }
 
 
@@ -311,6 +383,8 @@ def skill_note(job, sid):
 def tree(job):
     if job in (0, 1):
         return (), {}
+    if job in SECRET_TREES:
+        return SECRET_TREES[job]
     return TREES[class_index(job)]
 
 
@@ -435,6 +509,10 @@ def resource_text(job):
         return 'Unlock Doppelganger skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
     if job == 15:
         return 'Unlock Kafra skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
+    if job == 16:
+        return 'Unlock Bongun skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
+    if job == 17:
+        return 'Unlock Munak skills in the Skill Tree; higher skill levels boost damage (up to 130%).'
     if job in (0, 1):
         return 'Novice relies on high stats to unlock special moves. Hold Down to recover HP/SP.'
     idx = class_index(job)
@@ -446,6 +524,10 @@ def tip_text(job):
         return 'Learn Dark Bash, Clown Provoke & Mad Clowns in the Skill Tree; raise STR/DEX for Auto Counter.'
     if job == 15:
         return 'Learn Cleaver Break, Reign of Blades & Shadow Branch in the Skill Tree; raise INT/DEX for Kafra CORP.'
+    if job == 16:
+        return 'Learn Jiangshi Slam, Flying Dropkick & Payon Seal Burst in the Skill Tree; use air Z/X to dive.'
+    if job == 17:
+        return 'Learn Claw Flurry, Spinning Barrage & Spirit Tempest in the Skill Tree for huge multi-hit combos.'
     if job == 0:
         return 'Build STR, AGI, and DEX to unlock Dash, Barbarian Swing, and Rocket Jumps.'
     if job == 1:
@@ -580,6 +662,17 @@ MOVES = {
         move('k_dash','Dash','66','High-speed forward dash.'),
         move('k_hammer','Hammer Fall','air 6B','Smash downward from midair with a heavy hammer swing.'),
         move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.',INT=20,DEX=10)),
+    16: (
+        move('b_claw','Jiangshi Claws','A','Three-hit hopping claw combo with knockback finisher; chains into X and skills.'),
+        move('b_heavy','Sleeve Lash','B','Two-hit sleeve whip into heavy knockdown palm smash.'),
+        move('b_djump','Double Somersault','air 8','Midair somersault double jump.'),
+        move('b_airdrop','Aerial Dropkick','air 22A','Use Flying Dropkick in midair (22 SP).',(10,1),AGI=10),
+        move('b_airvault','Aerial Backflip Vault','air 623A','Use Backflip Vault in midair (18 SP).',(3,1),AGI=20)),
+    17: (
+        move('m_claw','Cursed Claws','A','Three-hit claw combo with knockback finisher; chains into X and skills.'),
+        move('m_heavy','Spirit Flurry','B','Rapid five-hit claw slash combo with knockback finisher.'),
+        move('m_djump','Spirit Double Jump','air 8','Midair double jump hop.'),
+        move('m_airpounce','Aerial Pounce','air 22B','Use Leaping Pounce in midair (25 SP).',(11,1),AGI=10)),
 }
 UNLOCKS = {job: tuple(sorted(_CHAIN + tuple(m for m in moves if m.stats),
                             key=lambda m: max(t for _, t in m.stats))) for job,moves in MOVES.items()}
@@ -622,6 +715,8 @@ def _fmt_sec(ticks):
 _SECRET_SKILL_SP = {
     14: {8: 25, 9: 35, 3: 35, 10: 30, 11: 28, 4: 55},
     15: {8: 25, 9: 30, 3: 35, 10: 25, 11: 35, 4: 55},
+    16: {8: 25, 3: 18, 10: 22, 11: 30, 4: 45},
+    17: {8: 25, 9: 45, 10: 15, 11: 25},
 }
 
 
@@ -849,6 +944,25 @@ _SECRET_SCALING_SUMMARY = {
         10: 'Per Lv: +6% skill power (76-130%); 25 SP (40 SP combo).',
         11: 'Per Lv: +6% skill power (76-130%); 35 SP (40 SP combo).',
         4:  'Per Lv: +6% skill power (76-130%); 55 SP.',
+    },
+    16: {
+        5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
+        8:  'Per Lv: +6% skill power (76-130%); 25 SP.',
+        3:  'Per Lv: +6% skill power (76-130%); 18 SP.',
+        7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
+        2:  'Per Lv: keeps regen active while hopping/walking & adds HP/SP regen.',
+        10: 'Per Lv: +6% skill power (76-130%); 22 SP.',
+        11: 'Per Lv: +6% skill power (76-130%); 30 SP.',
+        4:  'Per Lv: +6% skill power (76-130%); 45 SP.',
+    },
+    17: {
+        5:  'Per Lv: +3% ATK on all attacks & skills (+3% to +30% at Lv 10).',
+        8:  'Per Lv: +6% skill power (76-130%); 25 SP.',
+        9:  'Per Lv: +6% skill power (76-130%); 45 SP.',
+        7:  'Per Lv: faster idle/crouch ticks (2.0s to 0.8s) & higher HP/SP regen.',
+        2:  'Per Lv: keeps regen active while moving & adds HP/SP regen.',
+        10: 'Per Lv: +6% skill power (76-130%); 15 SP.',
+        11: 'Per Lv: +6% skill power (76-130%); 25 SP.',
     },
 }
 

@@ -5,7 +5,7 @@ JOB_NAMES = {
     2: 'Swordman', 3: 'Swordman', 4: 'Archer', 5: 'Archer',
     6: 'Magician', 7: 'Magician', 8: 'Merchant', 9: 'Merchant',
     10: 'Acolyte', 11: 'Acolyte', 12: 'Thief', 13: 'Thief',
-    14: 'Doppelganger', 15: 'Kafra',
+    14: 'Doppelganger', 15: 'Kafra', 16: 'Bongun', 17: 'Munak',
 }
 
 

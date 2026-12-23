@@ -19,7 +19,7 @@ class Choice:
         owner,job,name=fields.get('owner'),fields.get('job'),fields.get('name')
         if not isinstance(owner,str) or not re.fullmatch('[0-9a-f]{48}',owner):
             raise ValueError('Invalid browser profile')
-        if type(job)!=int or not 2<=job<=15:raise ValueError('Choose a class')
+        if type(job)!=int or not 2<=job<=17:raise ValueError('Choose a class')
         if not isinstance(name,str) or not re.fullmatch('[A-Za-z0-9]{1,7}',name):
             raise ValueError('Use 1–7 letters or numbers for your name')
         slot=fields.get('slot',1)
