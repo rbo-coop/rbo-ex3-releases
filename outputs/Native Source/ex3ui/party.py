@@ -4,7 +4,7 @@ Every row is a pair of spinner fields (CLASS, SAVE). Up/Down moves between
 fields, Left/Right changes the focused value, Z starts, X removes a guest."""
 from . import data, font
 from .canvas import Rect
-from .theme import (BLACK, DIM, FAINT, FOCUS, FOCUS_FILL, GOLD, GOLD_DARK, INK, OK,
+from .theme import (BLACK, LOCK, DIM, FAINT, FOCUS, FOCUS_FILL, GOLD, GOLD_DARK, INK, OK,
                     PANEL, PANEL_HI, PANEL_LO, Scene, chip, hint_bar, window)
 
 from pathlib import Path
@@ -498,6 +498,7 @@ class PartySetup:
         self.slots = slots
         self.cheat_unlocked = bool(cheat_unlocked) or (leader_job in data.CHEAT_SECRET_JOBS)
         self.banner = ''
+        self.confirm_delete = None   # None or [index, job, slot, yes_focused]
         first = leader_slot or slots.first_used(leader_job) or 1
         self.rows = [{'job': leader_job, 'slot': first},
                      {'job': None, 'slot': 1}, {'job': None, 'slot': 1}]
@@ -556,11 +557,32 @@ class PartySetup:
             self._pick_slot(index)
 
     def handle(self, pressed):
-        """pressed: newly pressed pad bits. Returns 'start', 'changed' or None."""
+        """pressed: newly pressed pad bits. Returns 'start', 'changed', 'deleted', 'back', or None."""
+        if self.confirm_delete is not None:
+            if pressed & 3:
+                self.confirm_delete[3] = not self.confirm_delete[3]
+                return 'changed'
+            if pressed & 32:
+                self.confirm_delete = None
+                return 'changed'
+            if pressed & 16:
+                _, job, slot, confirmed = self.confirm_delete
+                self.confirm_delete = None
+                if confirmed:
+                    if self.slots.delete(job, slot):
+                        self.banner = f'Deleted Save {slot}'
+                        return 'deleted'
+                return 'changed'
+            return None
         index, kind = self.focused
         row = self.rows[index]
         if pressed & 16:
             return 'start'
+        if pressed & 64:
+            if kind == 'save' and row['job'] is not None and self.slots.exists(row['job'], row['slot']):
+                self.confirm_delete = [index, row['job'], row['slot'], False]
+                return 'changed'
+            return None
         if pressed & 4:
             self.focus = (self.focus - 1) % len(self.fields())
             return 'changed'
@@ -596,8 +618,9 @@ class PartySetup:
         return [(i, r['job'], r['slot']) for i, r in enumerate(self.rows) if r['job'] is not None]
 
     def state_key(self):
+        cd = tuple(self.confirm_delete) if self.confirm_delete is not None else None
         return (self.focus, tuple((r['job'], r['slot']) for r in self.rows),
-                tuple(sorted(self.names.items())), self.cheat_unlocked, self.banner)
+                tuple(sorted(self.names.items())), self.cheat_unlocked, self.banner, cd)
 
 
 # Painting -----------------------------------------------------------------
@@ -767,11 +790,34 @@ def paint(model, portraits, strict=False):
     _hero(scene, model, portraits)
     for index in range(3):
         _row(scene, model, index, portraits)
+    if model.confirm_delete is not None:
+        _, djob, dslot, yes_sel = model.confirm_delete
+        info = model.slots.info(djob, dslot)
+        c = scene.c
+        box = window(scene, (110, 192, 420, 118), 'del', 'dialog', opaque=True, focus=True)
+        c.text(0, box.y + 12, f'DELETE SAVE {dslot}?', LOCK, scale=2, box=box.inset(10), align='center', group='del')
+        lv_txt = f'Lv {info.level} ' if info.level else ''
+        who = f'{info.name}  ({lv_txt}{data.class_label(djob)})'
+        c.text(0, box.y + 38, who, INK, box=box.inset(10), align='center', group='del')
+        c.text(0, box.y + 54, 'This permanently erases the character save.', DIM, box=box.inset(10), align='center', group='del')
+        cancel_r = c.mark('del', 'cancel', (box.x + 56, box.y + 76, 134, 26))
+        delete_r = c.mark('del', 'confirm', (box.x + 230, box.y + 76, 134, 26))
+        c.fill(*cancel_r, FOCUS_FILL if not yes_sel else PANEL_LO)
+        c.frame(*cancel_r, FOCUS if not yes_sel else GOLD_DARK)
+        c.text(0, cancel_r.y + 8, 'Cancel', INK if not yes_sel else DIM, box=cancel_r, align='center', group='del')
+        c.fill(*delete_r, FOCUS_FILL if yes_sel else PANEL_LO)
+        c.frame(*delete_r, LOCK if yes_sel else GOLD_DARK)
+        c.text(0, delete_r.y + 8, 'Delete Save', LOCK if yes_sel else DIM, box=delete_r, align='center', group='del')
+        hint_bar(scene, [('\u25c4 \u25ba', 'Choose'), ('Z', 'Confirm'), ('X', 'Cancel')])
+        return scene.finish()
     index, kind = model.focused
     items = [('\u25b2 \u25bc', 'Move'),
              ('\u25c4 \u25ba', 'Change class' if kind == 'class' else 'Choose save'),
              ('Z', 'Start')]
-    if index > 0 and model.rows[index]['job'] is not None:
+    row = model.rows[index]
+    if kind == 'save' and row['job'] is not None and model.slots.exists(row['job'], row['slot']):
+        items.append(('C', 'Delete save'))
+    if index > 0 and row['job'] is not None:
         items.append(('X', 'Remove player'))
     else:
         items.append(('X', 'Title'))

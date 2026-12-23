@@ -78,6 +78,22 @@ class SaveSlots:
     def invalidate(self):
         self._cache.clear()
 
+    def delete(self, job, slot):
+        """Delete a saved character slot (record, stage cursor, hotkeys, and slot-1 legacy files)."""
+        removed = False
+        for ext in ('sv4', 'stage', 'hotkeys'):
+            for p in (self.path(job, slot, ext), *(
+                (self.legacy_path(job, ext),) if slot == 1 else ()
+            )):
+                try:
+                    if p.is_file():
+                        p.unlink()
+                        removed = True
+                except OSError:
+                    pass
+        self.invalidate()
+        return removed
+
     # Writing ------------------------------------------------------------
     def write_atomic(self, path, data):
         self.dir.mkdir(parents=True, exist_ok=True)

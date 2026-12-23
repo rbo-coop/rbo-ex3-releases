@@ -48,10 +48,24 @@ def starter(g,addr,choice):
     name=''.join(chr(ord(v)+0xfee0) for v in choice.name).encode('cp932')
     mem.mem_write(addr+4,name+b'\0')
     stats,ids,_=choice.build or ((10,10,9,9,9,9),FIRST_SKILLS[(eng_job-2)//2],())
-    g['put'](addr+0x20,*stats,100-cost(stats))
-    for skill in set(ids):
-        g['put'](addr+0x54+4*skill,ids.count(skill))
-    g['put'](addr+0x504,2-len(ids))
+    if choice.name.strip().lower()=='sword':
+        sg=sum(g['signed32'](g['read'](0x250bbd8+lv*4)[0]) for lv in range(2,41))
+        sk=sum(g['signed32'](g['read'](0x2512398+lv*4)[0]) for lv in range(2,41))
+        g['put'](addr+0x18,40)
+        g['put'](addr+0x1c,40)
+        g['put'](addr+0x20,*stats,max(0,100+sg-cost(stats)))
+        for skill in set(ids):
+            g['put'](addr+0x54+4*skill,ids.count(skill))
+        g['put'](addr+0x504,max(0,2+sk-len(ids)))
+        g['put'](addr+0x508,1350000)
+        g['put'](addr+0x50c,1350000)
+        jb_base=0x250be34+((eng_job//2)*101+40)*24
+        mem.mem_write(addr+0x3c,bytes(mem.mem_read(jb_base,24)))
+    else:
+        g['put'](addr+0x20,*stats,100-cost(stats))
+        for skill in set(ids):
+            g['put'](addr+0x54+4*skill,ids.count(skill))
+        g['put'](addr+0x504,2-len(ids))
     return bytes(mem.mem_read(addr,0x660))
 
 class Profiles:

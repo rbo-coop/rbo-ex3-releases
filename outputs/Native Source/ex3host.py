@@ -3789,6 +3789,25 @@ if __name__=='__main__':
   except Exception:return None
   finally:tmp.unlink(missing_ok=True)
 
+ def _apply_sword_lv40_cheat(addr,eng_job,spent_stats=0,spent_skills=0):
+  """Apply authentic EX3 Level 40 stats/skills/EXP/job-bonuses when a new character is named 'sword'."""
+  sg=sum(signed32(read(0x250bbd8+lv*4)[0]) for lv in range(2,41))
+  sk=sum(signed32(read(0x2512398+lv*4)[0]) for lv in range(2,41))
+  put(addr+0x18,40)
+  put(addr+0x1c,40)
+  put(addr+0x38,max(0,100+sg-spent_stats))
+  put(addr+0x504,max(0,2+sk-spent_skills))
+  put(addr+0x508,1350000)
+  put(addr+0x50c,1350000)
+  jb_base=0x250be34+((eng_job//2)*101+40)*24
+  u.mem_write(addr+0x3c,bytes(u.mem_read(jb_base,24)))
+
+ def _reset_record_lv1(addr):
+  put(addr+0x18,1);put(addr+0x1c,1)
+  put(addr+0x38,100);put(addr+0x504,2)
+  put(addr+0x508,0);put(addr+0x50c,0)
+  u.mem_write(addr+0x3c,bytes(24))
+
  def _load_or_build_record(job_id,slot_num,char_name):
   eng_job=ex3ui.data.engine_job(job_id)
   cand=_find_char_save(job_id,slot_num)
@@ -3811,6 +3830,8 @@ if __name__=='__main__':
   for sk in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(eng_job-2)//2]:
    put(gate+0xd000+0x54+4*sk,1)
   put(gate+0xd000+0x504,0)
+  if clean.lower()=='sword':
+   _apply_sword_lv40_cheat(gate+0xd000,eng_job,spent_stats=100,spent_skills=2)
   return bytes(u.mem_read(gate+0xd000,0x660))
 
  _cheat_chars_unlocked=[False]
@@ -3855,9 +3876,9 @@ if __name__=='__main__':
     if "use_local" in d:use_local=bool(d["use_local"])
    except Exception:pass
   cur=0;prev=0x3ffff;cache=ex3ui.SceneCache(8)
-  v_hold_since=None;unlock_msg="";unlock_until=0.0
+  v_hold_since=None;unlock_msg="";unlock_until=0.0;del_armed=None
   n_rows=6 if allow_save_toggle else 5
-  window.caption(b"Character   |   Left / Right change   |   Z confirm   |   X back")
+  window.caption(b"Character   |   Left / Right change   |   Z confirm   |   C delete save   |   X back")
   while True:
    t0=time.monotonic()
    k=window.pollKeys()
@@ -3883,6 +3904,22 @@ if __name__=='__main__':
    if unlock_until and t0>=unlock_until:
     unlock_msg="";unlock_until=0.0
    found_sv,brief=_slot_info(jobs[ji][0],sl)
+   if pr&64 and cur==1 and found_sv:
+    if del_armed==(jobs[ji][0],sl):
+     ex3ui.saves.SaveSlots(work/'characters').delete(jobs[ji][0],sl)
+     brief_cache.pop((jobs[ji][0],sl),None)
+     del_armed=None
+     unlock_msg=f"Deleted Save {sl}";unlock_until=t0+3.0
+     try:
+      sd=effect_bytes('sys_se02.wav')
+      if sd:window.playCue(2,sd,len(sd),0)
+     except Exception:pass
+     found_sv,brief=_slot_info(jobs[ji][0],sl)
+    else:
+     del_armed=(jobs[ji][0],sl)
+     unlock_msg=f"Press C again to delete Save {sl}";unlock_until=t0+3.5
+   elif pr&0x3f:
+    del_armed=None
    if pr&4:cur=(cur-1)%n_rows
    elif pr&8:cur=(cur+1)%n_rows
    elif pr&1:
@@ -5073,7 +5110,7 @@ if __name__=='__main__':
      model.names.pop(index,None)
      window.nameEntry(0)
    while True:
-    window.caption(b"Party setup   |   Up/Down field   |   Left/Right change   |   Z start   |   X back / remove")
+    window.caption(b"Party setup   |   Up/Down field   |   Left/Right change   |   Z start   |   C delete save   |   X back")
     previous=0x3ffff
     v_hold_since=None
     banner_until=0.0
@@ -5081,10 +5118,10 @@ if __name__=='__main__':
      key=window.pollKeys()
      if key<0:raise SystemExit
      esc_pressed=bool((key&0x10000) and not (previous&0x10000))
-     pressed=0 if key&0x50000 else key&~previous&0x3f
+     pressed=0 if key&0x50000 else key&~previous&0x7f
      previous=key
      now_t=time.monotonic()
-     if (key&128) and not (key&0x50000) and not model.cheat_unlocked:
+     if (key&128) and not (key&0x50000) and not model.cheat_unlocked and model.confirm_delete is None:
       if v_hold_since is None:v_hold_since=now_t
       elif now_t-v_hold_since>=_CHEAT_HOLD_SECONDS:
        _cheat_chars_unlocked[0]=True
@@ -5100,13 +5137,25 @@ if __name__=='__main__':
      if banner_until and now_t>=banner_until:
       model.banner=''
       banner_until=0.0
+     if esc_pressed and model.confirm_delete is not None:
+      model.confirm_delete=None
+      continue
      action=model.handle(pressed)
+     if action=='deleted':
+      banner_until=now_t+3.0
+      try:
+       sd=effect_bytes('sys_se02.wav')
+       if sd:window.playCue(2,sd,len(sd),0)
+      except Exception:pass
+      if hasattr(window,"showToast"):
+       try:window.showToast(model.banner.encode())
+       except Exception:pass
      if esc_pressed or action=='back':
       save_temp.cleanup();raise SystemExit(73)
      if action=='start':break
      focus=model.rows[model.focused[0]]['job']
      steer(focus if focus is not None else model.rows[0]['job'])
-     draw('party',lambda:ex3ui.party.paint(model,portraits))
+     draw('party',lambda:ex3ui.party.paint(model,portraits),hd_rows=(model.confirm_delete is None))
     hotseat.clear()
     cancelled=False
     for index,job_id,slot in model.players()[1:]:
@@ -5269,13 +5318,15 @@ if __name__=='__main__':
     view=ex3ui.status.StatusView(job_now,name,values,0,0,levels)
     return ('moves',job_now,name,values,learned,state,create_guide_scroll[0],create_guide_all[0]),lambda:ex3ui.guide.paint(view,state-4,scroll=create_guide_scroll[0],show_all=create_guide_all[0])
    if state==5:
-    view=ex3ui.status.StatusView(job_now,name,values,read(0x25109c8+0x38)[0],field(0x178)[0],levels)
-    return ('status',view[:5],learned),lambda:ex3ui.status.paint(view)
+    bonus=read(0x25109c8+0x3c,6)
+    view=ex3ui.status.StatusView(job_now,name,values,read(0x25109c8+0x38)[0],field(0x178)[0],levels,bonus)
+    return ('status',view[:5],learned,bonus),lambda:ex3ui.status.paint(view)
    keys=tuple(sorted(bindings.map.items()))
    if state==6:
     view=ex3ui.skills.SkillView(job_now,name,levels,base,focused_skill(),read(0x25109c8+0x504)[0],bindings)
     return ('skills',job_now,name,learned,skill_focus[0],view.points,keys),lambda:ex3ui.skills.paint(view)
-   return ('confirm',job_now,name,values,learned,keys),lambda:ex3ui.creation.paint_confirm(job_now,name,values,levels,bindings)
+   bonus=read(0x25109c8+0x3c,6)
+   return ('confirm',job_now,name,values,learned,keys,bonus),lambda:ex3ui.creation.paint_confirm(job_now,name,values,levels,bindings,bonus=bonus)
   def select_skill(sid):
    # The engine page can only select skills it lists (maximum > 0).
    skill_focus[0]=sid
@@ -5295,9 +5346,14 @@ if __name__=='__main__':
    for _ in range(12):
     if field(0x44)[0]<4:return
     pulse(32)
+  sword_lv40_applied=[False]
   while field(0x44)[0]<8:
    state=field(0x44)[0]
+   prev_state=state
    if state<4:
+    if sword_lv40_applied[0]:
+     _reset_record_lv1(0x25109c8)
+     sword_lv40_applied[0]=False
     reselect()
     bindings=ex3ui.hotkeys.Bindings()
     skill_focus[0]=None
@@ -5374,6 +5430,17 @@ if __name__=='__main__':
    if ui_style=='modern' and state>=5:put(player+0x100c,0)
    step(engine)
    state=field(0x44)[0]
+   if prev_state==4 and state==5:
+    if typed_name().strip().lower()=='sword':
+     _apply_sword_lv40_cheat(0x25109c8,ex3ui.data.engine_job(class_now()))
+     sword_lv40_applied[0]=True
+     _play_cheat_unlock_se()
+     if hasattr(window,"showToast"):
+      try:window.showToast(b"Cheat activated: Level 40!")
+      except Exception:pass
+    elif sword_lv40_applied[0]:
+     _reset_record_lv1(0x25109c8)
+     sword_lv40_applied[0]=False
    if state>=8:break
    if state<4:continue
    if state==6:bindings.prune(read(player+0x1c0,300))
@@ -5842,6 +5909,8 @@ if __name__=='__main__':
     for skill in ((5,7),(12,14),(20,21),(35,36),(54,56),(43,48))[(g_eng-2)//2]:
      put(decoded+0x54+4*skill,1)
     put(decoded+0x504,0)
+    if name.strip().lower()=='sword':
+     _apply_sword_lv40_cheat(decoded,g_eng,spent_stats=100,spent_skills=2)
     loaded=bytes(u.mem_read(decoded,0x660))
    hotseat_records.append(loaded)
    guest_save.append((len(hotseat_records),job_id,path))
