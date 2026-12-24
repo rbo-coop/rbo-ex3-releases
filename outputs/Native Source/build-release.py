@@ -56,6 +56,7 @@ WORK_INCLUDE_DIRS = ("work/lan60/portraits",)
 
 EXCLUDE_PREFIXES = (
     "update.json",
+    "modifiers.ini",
     "online/ice.json",
     "online/turn.json",
     "online/lobby.json",

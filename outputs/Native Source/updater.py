@@ -29,6 +29,7 @@ USER_AGENT = "RBO-EX3-Updater/1.0"
 # Paths (relative to ROOT, POSIX style) that are never overwritten or deleted during an update.
 PRESERVE_PREFIXES = (
     "update.json",
+    "modifiers.ini",
     "work/characters",
     "work/stage-clears",
     "work/savedata",

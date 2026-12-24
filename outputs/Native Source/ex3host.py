@@ -1888,6 +1888,10 @@ if __name__=='__main__':
  _secret_run_ticks=[0,0,0]
  _secret_regen_ticks=[0,0,0]
  _secret_dead_notified=[False,False,False]
+ _secret_base_bps=[[10000,10000],[10000,10000],[10000,10000]]
+ _secret_last_bps=[[0,0],[0,0],[0,0]]
+ _bongun_x_prev=[False,False,False]
+ _bongun_xx_buf=[False,False,False]
  _kafra_branch_patch=[None,None,None]
  _kafra_branch_seq=[0,0,0]
  _kafra_branch_armed=[False,False,False]
@@ -1921,7 +1925,7 @@ if __name__=='__main__':
  _SECRET_ACT_SKILL={
   14:{63:8,64:8,56:9,70:10,72:11,94:3,97:4},
   15:{68:8,96:9,70:10,75:11,57:11,90:3,93:4},
-  16:{81:8,68:10,71:11,72:3,70:4},
+  16:{81:8,68:10,7:10,71:11,72:3,8:3,9:3,70:4},
   17:{81:8,83:9,70:10,71:11},
  }
  # Playable enemy characters (Bongun=16/cid=33, Munak=17/cid=36) have empty enemy
@@ -1933,20 +1937,20 @@ if __name__=='__main__':
  # stat_reqs: tuple of (stat_id, min_val) where 0=STR, 1=AGI, 2=VIT, 3=INT, 4=DEX, 5=LUK
  _ENEMY_PLAYABLE_CMDS={
   16:(
-   (10,0,81,(8,),(),25,False),              # Talisman Strike (236+Z)
-   (20,3,68,(10,),(),22,False),             # Flying Dropkick (22+Z)
-   (21,3,68,(10,),((1,10),),22,True),       # Aerial Dropkick (air 22+Z, AGI 10)
-   (30,4,71,(11,),(),30,False),             # Earthquake Leap (22+X)
-   (40,32,72,(3,),(),18,False),             # Backflip Vault (623+Z)
-   (41,32,72,(3,),((1,20),),18,True),       # Aerial Backflip Vault (air 623+Z, AGI 20)
-   (50,33,70,(4,),(),45,False),             # Payon Seal Rush (623+X)
+   (10,0,81,(8,),(),12,False),              # Talisman Strike (236+Z, 12 SP)
+   (20,3,68,(),(),0,False),                 # Flying Dropkick (22+Z, 0 SP free dive!)
+   (21,3,68,(),(),0,True),                  # Aerial Dropkick (air 22+Z, 0 SP)
+   (30,4,71,(11,),(),18,False),             # Earthquake Leap (22+X, 18 SP)
+   (40,32,72,(),(),0,False),                # Backflip Vault (623+Z, 0 SP evasive kick!)
+   (41,32,72,(),(),0,True),                 # Aerial Backflip Vault (air 623+Z, 0 SP)
+   (50,33,70,(4,),(),26,False),             # Payon Seal Rush (623+X, 26 SP)
   ),
   17:(
-   (10,0,81,(8,),(),25,False),              # Spinning Barrage (236+Z)
-   (20,1,83,(9,),(),45,False),              # Spirit Tempest (236+X)
-   (30,3,70,(10,),(),15,False),             # Charm Dash (22+Z)
-   (40,4,71,(11,),(),25,False),             # Leaping Pounce (22+X)
-   (41,4,71,(11,),((1,10),),25,True),       # Aerial Pounce (air 22+X, AGI 10)
+   (10,0,81,(8,),(),20,False),              # Spinning Barrage (236+Z)
+   (20,1,83,(9,),(),35,False),              # Spirit Tempest (236+X)
+   (30,3,70,(10,),(),12,False),             # Charm Dash (22+Z)
+   (40,4,71,(11,),(),20,False),             # Leaping Pounce (22+X)
+   (41,4,71,(11,),((1,10),),20,True),       # Aerial Pounce (air 22+X, AGI 10)
   ),
  }
  # Exact set_command_check_data records inside DOPPELGANGER.FOB / KAFRA.FOB.
@@ -2096,6 +2100,10 @@ if __name__=='__main__':
   _secret_run_ticks[:]=[0,0,0]
   _secret_regen_ticks[:]=[0,0,0]
   _secret_dead_notified[:]=[False,False,False]
+  _secret_base_bps[:]=[[10000,10000],[10000,10000],[10000,10000]]
+  _secret_last_bps[:]=[[0,0],[0,0],[0,0]]
+  _bongun_x_prev[:]=[False,False,False]
+  _bongun_xx_buf[:]=[False,False,False]
   _kafra_branch_armed[:]=[False,False,False]
   _kafra_air_ticks[:]=[0,0,0]
   ps=read(0xadff5c,3)
@@ -2413,69 +2421,119 @@ if __name__=='__main__':
      cf83_5=call(0x448500,p,83,5)
      if cf83_5 and tuple(u.mem_read(cf83_5+0xb,2))==(2,1):
       u.mem_write(cf83_5+0xb,bytes([0,85,0]))
+     # Fix Kafra Air Guard (mot 46 f00..f03): mark airborne posture f34=4 (was standing 1)
+     # so she cannot freeze-guard or walk in midair.
+     for kfi46 in range(4):
+      kf46=call(0x448500,p,46,kfi46)
+      if kf46:put(kf46+0x34,4)
     except Exception as err:
      print("secret-fix: Kafra DAT patch skipped",err)
    if j==16 and cid==33 and p:
     # Fix Bongun player-only DAT issues (Stage 4 Payon Cave enemy Bonguns keep their own DAT untouched):
-    # 1. Walk (mot 10) & Z (mot 1) & X (mot 2): crisp hopping velocity (550) and tightened startup windups.
-    # 2. Attack table (atbl, dat+0x10): clear 0x01000000 popup-suppress flag on aidx=3 (X hit 1) so BOTH
-    #    hits of X display damage numbers, and rebalance Bongun's raw enemy powers (80..140) to match
-    #    Swordman/Doppelganger/Kafra playable damage.
-    # 3. Air X / Backflip Vault (mot 72 f02, btbl[369]): shrink screen-wide 640px hitbox (-4,-114,640,-50)
-    #    to (-24,-135,110,-20) to match the kicking animation, and trim sluggish f00/f05 holds.
-    #    Also widen Talisman Strike (mot 3 f11, btbl[114]) forward reach to +96px.
-    # 4. Jump (mot 35/36/37) + Native Double Jump (mot 38/39): set native airborne flags (f34=4, f3c=1) on
-    #    mot 35/36 f02..f11 so EX3 enables native double jump, air attacks (mot 7/8/9), and air guard;
-    #    build forward/neutral double-jump somersaults (mot 38/39) in mot 65's spare frame slots.
-    # 5. Crouch (mot 12/13/14) & Down Attacks (mot 4 Crouch Z, mot 5/6 Crouch X): use Bongun's real low
-    #    squat sprites (188 -> 162 -> 188 -> 0) with crouched hurtbox (-40,-95,40,0), plus low palm
-    #    jab (mot 4) and heavy crouched palm lunge (mot 5/6) in spare mot 6 / mot 65 frame slots.
-    # 6. Guard (mot 44/46 standing/air using 75/76; mot 45 crouching using 162).
+    # 1. Walk (mot 10): snappy Jiangshi hop matching Swordman/Thief speed (dur=4..5, f28=0xf, vx=850).
+    # 2. Attack table (atbl, dat+0x10): clear popup-suppress flag & rebalance Bongun powers up to base-class
+    #    tiers so Lv40 Bongun hits hard alongside Swordman/Thief/Kafra/Doppelganger.
+    # 3. Ground-hugging hitboxes (y2=+4) on ALL Bongun attacks (mot 1, 2, 3, 4, 5/6, 68, 71, 72, 81) so
+    #    small enemies (Plankton, Lunatic, Vadon, Desert Wolf Baby, Deviace, Orc Baby) never get whiffed over.
+    # 4. Distinct normals (0 SP, unconditional cancels):
+    #    - Standing Z (mot 1): crisp 3-hit Jiangshi Claws (f34=0x20201).
+    #    - Neutral X (mot 2): Reverse Backstep Sweep (+0xc0=0, f34=0x20201 unconditional cancel!).
+    #    - Forward X (4/6+X) & unconditional X>X (mot 3 = mot 2 f09..f24): Forward Heavy Palm Smash!
+    #    - Crouching Z (mot 4 @ off6+2..+5) & Crouching X (mot 5/6 @ off70+19..+24): real low attacks!
+    #    - Air Z (mot 7 = Flying Dropkick mot 68, 0 SP) & Air X (mot 8/9 = Backflip Vault mot 72, 0 SP),
+    #      both usable freely on Jump 1 AND Double Jump!
+    # 5. Higher, responsive Jumps (mot 35/36/37) & Double Jumps (mot 38/39) with enemy-AI auto-counter
+    #    triggers (+0xc0, +0x10c, +0x110) cleared on mot 35/36 f03..f07.
+    # 6. True 4-frame airborne Air Guard (mot 46 @ off65+0..+3, f28=0, f34=4) matching Swordman so
+    #    Bongun can NEVER freeze-guard, walk in midair, or sky-climb with Guard+Jump+Up.
     # 7. 3-lives death & respawn (mot 26) & missing system/stage motions.
     try:
      dat=read(p+0x80c)[0]
      mtbl,ftbl,btbl,atbl=read(dat+4,4) if dat else (0,0,0,0)
-     for fi in (1,2,3,4):
+     # 1. Fast, snappy Jiangshi walk (mot 10)
+     for fi,dur,vx in ((0,4,640),(1,5,1024),(2,5,1024),(3,5,1024),(4,5,1024),(5,4,640)):
       fp=call(0x448500,p,10,fi)
-      if fp:u.mem_write(fp+0x2c,struct.pack('<2h',550,0))
-     # Tighten normal Z (mot 1) & X (mot 2) & Dropkick (mot 68) & Vault/AirX (mot 72) windups/recovery.
-     for m_id,f_durs in ((1,((0,4),(1,3),(2,4))),(2,((1,5),(2,4),(17,8))),(68,((0,4),)),(72,((0,4),(5,5)))):
+      if fp:
+       u.mem_write(fp+6,struct.pack('<h',dur))
+       u.mem_write(fp+0x2c,struct.pack('<2h',vx,0))
+       put(fp+0x28,0xf)
+     # Tighten normal Z (mot 1), Neutral X (mot 2 f00..f08), Forward X / X>X (mot 2 f09..f24),
+     # Dropkick (mot 68), and Backflip Vault (mot 72) windups & recovery.
+     for m_id,f_durs in (
+      (1,((0,3),(1,2),(2,3),(6,6),(7,4),(8,3),(9,3),(10,4))),
+      (2,((0,3),(1,3),(2,3),(3,2),(4,5),(5,3),(6,3),(7,2),(8,1),
+          (9,1),(10,2),(11,2),(12,3),(13,2),(14,2),(15,1),(16,6),(17,5),(18,3),(19,3),(20,3),(21,3),(22,4),(23,4))),
+      (68,((0,2),(1,1))),
+      (72,((0,2),(1,1),(5,4),(8,4),(9,5))),
+     ):
       for fi,dur in f_durs:
        fp=call(0x448500,p,m_id,fi)
        if fp:u.mem_write(fp+6,struct.pack('<h',dur))
-     # Balance Bongun's 9 attack records (atbl, 120 bytes each), add real player knockback/launch
-     # presets matching Swordman, and clear enemy-only flags (0x1000 & X hit 1 popup-suppress 0x01000000).
+     # Clean up mot 1 (Z): clear enemy op-5 repeat on f05 & ev=7 on f04.
+     fp1_4=call(0x448500,p,1,4); fp1_5=call(0x448500,p,1,5)
+     if fp1_4:put(fp1_4+0xc0,0)
+     if fp1_5:u.mem_write(fp1_5+0xb,bytes([1,0,0]))
+     # Clean up mot 2 (Neutral X reverse backstep f00..f08 & Forward Heavy Palm f09..f24):
+     # - f00 keeps the reverse backstep (vx=-2600, ax=220).
+     # - f04 clears on-hit conditional event (+0xc0=0) so Neutral X finishes cleanly on f08 while
+     #   f04..f06 have f34=0x20201 (unconditional cancel into X>X heavy palm or skills!).
+     # - f09 clears proximity trigger so Forward X (mot 3) fires unconditionally!
+     fp2_0=call(0x448500,p,2,0); fp2_4=call(0x448500,p,2,4); fp2_5=call(0x448500,p,2,5)
+     fp2_9=call(0x448500,p,2,9); fp2_15=call(0x448500,p,2,15)
+     if fp2_0:u.mem_write(fp2_0+0x2c,struct.pack('<4h',-2600,0,220,0))
+     if fp2_4:put(fp2_4+0xc0,0)
+     if fp2_5:u.mem_write(fp2_5+0xb,bytes([1,0,0]))
+     if fp2_9:
+      put(fp2_9+0xc0,0); put(fp2_9+0x10c,0); put(fp2_9+0x110,0xffffffff)
+     if fp2_15:u.mem_write(fp2_15+0x2c,struct.pack('<4h',3200,0,0,0))
+     # 2. Balance Bongun's 9 attack records (atbl, 120 bytes each) to match base-class damage tiers,
+     #    with real player knockback/launch presets and zero enemy-only popup-suppress flags.
      if atbl:
       for aidx,p10,p18,r0,r1,r2,r3,kb3c,kb40,kb44 in (
-       (0,165,165, 2,1, 8,0, 1,0,3), # Z hit 1 (crisp knockback)
-       (1,180,180, 2,1, 8,0, 1,0,3), # Z hit 2
-       (2,200,200, 7,2, 8,1, 1,0,3), # Z hit 3 finisher (knockdown!)
-       (3,190,190, 2,1, 8,0, 1,0,3), # X hit 1 (was zero-flinch 17 + popup suppressed!)
-       (4,300,300, 7,2, 8,1, 1,0,3), # X hit 2 heavy palm (knockdown launch!)
-       (5,450,450,15,4,13,1, 2,4,3), # Talisman Strike 25 SP (Bash-tier launch!)
-       (6,280,280, 7,2, 8,1, 1,0,3), # Flying Dropkick 22 SP (knockdown!)
-       (7,650,650,15,4,13,1, 2,4,3), # Earthquake Leap / Payon Seal Rush (heavy launch!)
-       (8,380,380, 7,2, 8,1, 1,0,3), # Backflip Vault 18 SP (knockback launch!)
+       (0,240,240, 2,1, 8,0, 1,0,3), # Z hit 1 / Crouch Z (crisp hitstun)
+       (1,260,260, 2,1, 8,0, 1,0,3), # Z hit 2
+       (2,330,330, 7,2, 8,1, 1,0,3), # Z hit 3 finisher (knockdown!)
+       (3,320,320, 2,1, 8,0, 1,0,3), # Neutral X Backstep Sweep (crisp hitstun, visible popup!)
+       (4,500,500, 7,2, 8,1, 1,0,3), # Forward X / X>X / Crouch X Heavy Palm (knockdown launch!)
+       (5,760,760,15,4,13,1, 2,4,3), # Talisman Strike 12 SP (hard-hitting launch!)
+       (6,400,400, 7,2, 8,1, 1,0,3), # Flying Dropkick Air Z / 22+Z 0 SP (knockdown!)
+       (7,1150,1150,15,4,13,1,2,4,3),# Earthquake Leap / Payon Seal Rush (heavy Boss-tier launch!)
+       (8,440,440, 7,2, 8,1, 1,0,3), # Backflip Vault Air X / 623+Z 0 SP (knockback launch!)
       ):
        ap=atbl+aidx*0x78
        put(ap+0x00,r0,r1,r2,r3)
        put(ap+0x10,p10); put(ap+0x18,p18)
        put(ap+0x3c,kb3c); put(ap+0x40,kb40); put(ap+0x44,kb44)
        put(ap+0x50,0)
-     # Fix Backflip Vault (mot 72 f02) 640px hitbox & Talisman Strike (mot 3 f11) dynamically via btbl index.
+     # 3. Ground-hugging hitboxes (y2=+4) on ALL Bongun attacks so small enemies (Plankton -34,
+     #    Lunatic -36, Vadon -52, Desert Wolf Baby -66, Deviace -76) are always hit cleanly!
+     bi_z2=30; bi_x2=82
      if btbl:
-      fp72_2=call(0x448500,p,72,2)
-      bi72=signed32(read(fp72_2+0x124)[0]) if (fp72_2 and read(fp72_2+0x120)[0]) else 369
-      if bi72>=0:u.mem_write(btbl+bi72*8,struct.pack('<4h',-24,-130,82,-20))
+      for hm,hfi,box_xy in (
+       (1,3,(-8,-135,68,4)),
+       (1,4,(-22,-110,74,4)),
+       (1,5,(-22,-110,78,4)),
+       (2,4,(-24,-115,96,4)),
+       (2,16,(-30,-115,102,4)),
+       (68,2,(-12,-165,130,4)),
+       (71,3,(-54,-172,152,4)),
+       (72,2,(-28,-135,96,4)),
+      ):
+       hfp=call(0x448500,p,hm,hfi)
+       if hfp and read(hfp+0x120)[0]:
+        hbi=signed32(read(hfp+0x124)[0])
+        if hbi>=0:
+         u.mem_write(btbl+hbi*8,struct.pack('<4h',*box_xy))
+         if (hm,hfi)==(1,4):bi_z2=hbi
+         elif (hm,hfi)==(2,16):bi_x2=hbi
       fp3_11=call(0x448500,p,3,11)
       bi3=signed32(read(fp3_11+0x124)[0]) if (fp3_11 and read(fp3_11+0x120)[0]) else 114
-      if bi3>=0:u.mem_write(btbl+bi3*8,struct.pack('<4h',-44,-155,96,-3))
-     # Tune jump arcs & enable native airborne state (f34=4, f3c=1) for double jump, air attacks & air guard.
-     # IMPORTANT: f02 must keep f28=0 (NOT 0xf!) so it preserves f01's launch velocity & gravity!
+      if bi3>=0:u.mem_write(btbl+bi3*8,struct.pack('<4h',-44,-155,108,4))
+     # 5. Higher, responsive jumps & clear enemy-AI auto-counter proximity boxes/events on mot 35/36!
      fp35=call(0x448500,p,35,1)
-     if fp35:u.mem_write(fp35+0x2c,struct.pack('<4h',650,-2900,0,160))
+     if fp35:u.mem_write(fp35+0x2c,struct.pack('<4h',850,-3500,0,148))
      fp36=call(0x448500,p,36,1)
-     if fp36:u.mem_write(fp36+0x2c,struct.pack('<4h',0,-2900,0,160))
+     if fp36:u.mem_write(fp36+0x2c,struct.pack('<4h',0,-3500,0,148))
      for jm in (35,36):
       fp_0=call(0x448500,p,jm,0)
       if fp_0:u.mem_write(fp_0+6,struct.pack('<h',2))
@@ -2485,44 +2543,58 @@ if __name__=='__main__':
        afp=call(0x448500,p,jm,afi)
        if afp:
         put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
+        put(afp+0xc0,0); put(afp+0x10c,0); put(afp+0x110,0xffffffff)
         if 3<=afi<=11:u.mem_write(afp+0xd,bytes([12]))
-      for lfi,ldur in ((12,3),(13,4)):
+      for lfi,ldur in ((12,3),(13,3)):
        lfp=call(0x448500,p,jm,lfi)
        if lfp:
         u.mem_write(lfp+6,struct.pack('<h',ldur))
         if lfi==13:put(lfp+0x3c,1)
      fp37=call(0x448500,p,37,0)
      if fp37:
-      u.mem_write(fp37+0x2c,struct.pack('<4h',-550,-2900,0,160))
+      u.mem_write(fp37+0x2c,struct.pack('<4h',-750,-3500,0,148))
       put(fp37+0x28,0xf); put(fp37+0x34,4,0,1)
      for afi in range(1,6):
       afp=call(0x448500,p,37,afi)
       if afp:put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
-     # Enable native Chain Combo cancel windows (0x20200 = chain+special, 0x10100 = chain+special on hit)
+     # Enable unconditional Chain & Special cancel windows (0x20201) on Z (mot 1), Neutral X (mot 2),
+     # and Forward X / X>X (mot 2 f16..f18) so combos and cancels flow freely on hit OR whiff!
      for fi in (3,4,5,6):
       fp1=call(0x448500,p,1,fi)
       if fp1:put(fp1+0x34,0x20201)
      for fi in (4,5,6,16,17,18):
       fp2=call(0x448500,p,2,fi)
-      if fp2:put(fp2+0x34,0x10101)
-     # Fix Bongun Flying Dropkick / Air Z (mot 68): crisp diving dropkick velocity/gravity, airborne
-     # posture on f05 (so landing ALWAYS triggers f06 instead of looping f04<->f05 at y==0!), and
-     # tighter recovery holds on f08/f12/f13.
+      if fp2:put(fp2+0x34,0x20201)
+     # Fix Bongun Flying Dropkick / Air Z (mot 68): crisp diving dropkick usable freely in midair
+     # (Jump 1 & Double Jump) or on ground (22+Z), preserving airborne posture & unconditional cancel.
+     for fi in (0,1):
+      fp68=call(0x448500,p,68,fi)
+      if fp68:put(fp68+0x28,0); put(fp68+0x34,4)
      fp68_2=call(0x448500,p,68,2)
-     if fp68_2:u.mem_write(fp68_2+0x2c,struct.pack('<4h',450,120,0,140))
+     if fp68_2:u.mem_write(fp68_2+0x2c,struct.pack('<4h',750,180,0,145))
      for fi in (2,3,4):
       fp68=call(0x448500,p,68,fi)
-      if fp68:put(fp68+0x34,0x10104)
+      if fp68:put(fp68+0x34,0x20204)
      fp68_5=call(0x448500,p,68,5)
      if fp68_5:put(fp68_5+0x34,4)
-     for fi,dur in ((8,4),(12,5),(13,4)):
+     for fi,dur in ((8,3),(11,4),(12,4),(13,3)):
       fp68=call(0x448500,p,68,fi)
       if fp68:u.mem_write(fp68+6,struct.pack('<h',dur))
+     # Fix Bongun Backflip Vault / Air X (mot 72): airborne posture (f34=4 / 0x20204) so it works
+     # cleanly in midair on Jump 1 & Double Jump as well as on ground (623+Z) without freezing!
+     for fi in (0,1):
+      fp72=call(0x448500,p,72,fi)
+      if fp72:put(fp72+0x28,0); put(fp72+0x34,4)
+     fp72_2=call(0x448500,p,72,2)
+     if fp72_2:u.mem_write(fp72_2+0x2c,struct.pack('<4h',-950,-1150,0,135))
+     for fi in (2,3,4):
+      fp72=call(0x448500,p,72,fi)
+      if fp72:put(fp72+0x34,0x20204)
      # Fix Bongun Payon Seal Rush (mot 70 -> 71) & Earthquake Leap (mot 71):
      # - Clear enemy-AI op-5 repeat loops (mot 70 f08, mot 71 f05 & f11) so they never hang.
      # - Trim sluggish f02/f04 windups on mot 70 & set airborne posture f34=4 on mot 71 f09..f13
      #   so landing ALWAYS transitions to f14 -> mot 0!
-     for fi,dur in ((2,8),(4,5)):
+     for fi,dur in ((2,5),(4,4)):
       fp70=call(0x448500,p,70,fi)
       if fp70:u.mem_write(fp70+6,struct.pack('<h',dur))
      fp70_8=call(0x448500,p,70,8)
@@ -2533,7 +2605,7 @@ if __name__=='__main__':
      if fp71_11:u.mem_write(fp71_11+0xb,bytes([1,0,14]))
      for fi in range(9,14):
       fp71=call(0x448500,p,71,fi)
-      if fp71:put(fp71+0x34,4)
+      if fp71:put(fp71+0x34,4); put(fp71+0xc0,0); put(fp71+0x10c,0); put(fp71+0x110,0xffffffff)
      # Fix Bongun hitstun (mot 23/24) to match Swordman (f00 dur=3, f01 dur=-1 hold, f02..f04 recovery)
      # and build missing Crouch Hitstun (mot 25, f34=2, f04 -> mot 13) in Bongun's unused mot 18 (off=95).
      for hm in (23,24):
@@ -2565,7 +2637,7 @@ if __name__=='__main__':
      if b27_7:u.mem_write(b27_7+6,struct.pack('<h',10))
      fp71_9=call(0x448500,p,71,9)
      if fp71_9:u.mem_write(fp71_9+0x2c,struct.pack('<4h',-600,-2400,0,150))
-     for lfi,ldur in ((14,3),(15,5)):
+     for lfi,ldur in ((14,3),(15,4)):
       lfp=call(0x448500,p,71,lfi)
       if lfp:u.mem_write(lfp+6,struct.pack('<h',ldur))
      # Real crouch animation: enter (mot 12: spr 188) -> hold (mot 13: spr 162 squat) -> stand (mot 14: 188 -> 0).
@@ -2593,6 +2665,7 @@ if __name__=='__main__':
       c7,_,off7=read(mtbl+7*12,3)
       c6,_,off6=read(mtbl+6*12,3)
       c65,_,off65=read(mtbl+65*12,3)
+      c70,_,off70=read(mtbl+70*12,3)
       fp17=call(0x448500,p,17,0)
       if read(mtbl+38*12)[0]==0 and c7>=6 and c6>=6 and c65>=24 and fp12 and fp17:
        f12_raw=bytes(u.mem_read(fp12,300))
@@ -2608,7 +2681,7 @@ if __name__=='__main__':
         put(addr+0x28,f28); put(addr+0x34,f34,f38,f3c)
         put(addr+0xc4,1 if aidx>=0 else 0,aidx if aidx>=0 else 0xffffffff)
         put(addr+0x120,1 if abidx>=0 else 0,abidx if abidx>=0 else 0xffffffff,0xffffffff)
-       # Crouch Hold (mot 13, 2f @ off7+0..+1), Stand Up (mot 14, 2f @ off7+2..+3), Standing/Air Guard (mot 44/46 @ off7+4..+5)
+       # Crouch Hold (mot 13, 2f @ off7+0..+1), Stand Up (mot 14, 2f @ off7+2..+3), Standing Guard (mot 44 @ off7+4..+5)
        _wframe(ftbl+off7*300,f12_raw,162,1,(1,0,0),f11=1,f18=(0,3),f28=0xf,f34=2,f38=0xa,f3c=1)
        _wframe(ftbl+(off7+1)*300,f12_raw,162,-1,(2,1,0),f11=0,f18=(0,0),f28=0,f34=2,f38=0,f3c=1)
        put(mtbl+13*12,2,0,off7)
@@ -2617,25 +2690,42 @@ if __name__=='__main__':
        put(mtbl+14*12,2,0,off7+2)
        _wframe(ftbl+(off7+4)*300,f17_raw,75,2,(1,0,0),f11=1,f18=(1,3),f28=0xf,f34=1,f38=0xa,f3c=0)
        _wframe(ftbl+(off7+5)*300,f17_raw,76,-1,(2,1,0),f11=0,f18=(1,0),f28=0xf,f34=1,f38=0,f3c=1)
-       put(mtbl+44*12,2,0,off7+4); put(mtbl+46*12,2,0,off7+4)
+       put(mtbl+44*12,2,0,off7+4)
+       # True 4-frame airborne Air Guard (mot 46 @ off65+0..+3) matching SWORDMAN_M.DT2:
+       # preserves gravity (f28=0), airborne posture (f34=4), lands cleanly into f02 -> f03 -> mot 0!
+       _wframe(ftbl+off65*300,f17_raw,75,3,(1,1,2),f11=1,f18=(1,3),f28=0,f34=4,f38=0xa,f3c=1)
+       _wframe(ftbl+(off65+1)*300,f17_raw,76,3,(2,1,2),f11=0,f18=(1,0),f28=0,f34=4,f38=0,f3c=1)
+       _wframe(ftbl+(off65+2)*300,f17_raw,126,3,(1,0,0),f11=0,f18=(1,0),f28=0xf,f34=1,f38=0,f3c=1)
+       _wframe(ftbl+(off65+3)*300,f17_raw,131,2,(0,0,0),f11=0,f18=(1,0),f28=0,f34=1,f38=0,f3c=1)
+       put(mtbl+46*12,4,0,off65)
        # Crouching Guard (mot 45, 2f @ off6+0..+1) using low crouch squat spr 162 & crouch hurtbox bi_cr_b
        _wframe(ftbl+off6*300,f12_raw,162,2,(1,0,0),f11=1,f18=(1,3),f28=0xf,f34=2,f38=0xa,f3c=0)
        _wframe(ftbl+(off6+1)*300,f12_raw,162,-1,(2,1,0),f11=0,f18=(1,0),f28=0xf,f34=2,f38=0,f3c=1)
        put(mtbl+45*12,2,0,off6)
-       # Clear unused crouch normal slots (4..6) — EX3 falls back cleanly to Z/X.
-       # Give air normal slots (7..9) a safe 2-frame "continue falling & land" fallback (@ off6+2..+3)
-       # so pressing Z/X in midair never freezes on an empty motion and never invents fake attacks!
-       for zm in (4,5,6):
-        put(mtbl+zm*12,0,0,0)
-       _wframe(ftbl+(off6+2)*300,f17_raw,124,3,(2,0,1),f28=0,f34=4,f3c=1)
-       _wframe(ftbl+(off6+3)*300,f17_raw,126,2,(0,0,0),f28=0xf,f34=1,f3c=1)
-       for zm in (7,8,9):
-        put(mtbl+zm*12,2,0,off6+2)
+       # Crouching Z (mot 4, 4f @ off6+2..+5): fast low Jiangshi claw swipe hitting small enemies cleanly!
+       _wframe(ftbl+(off6+2)*300,f12_raw,188,2,(1,0,0),vx=600,f28=0xf,f34=2,f38=0xa,f3c=0)
+       _wframe(ftbl+(off6+3)*300,f12_raw,84,4,(1,0,0),f28=0xf,f34=0x20202,f38=1,f3c=0,aidx=0,abidx=bi_z2)
+       _wframe(ftbl+(off6+4)*300,f12_raw,85,3,(1,0,0),f28=0,f34=0x20202,f38=0,f3c=0)
+       _wframe(ftbl+(off6+5)*300,f12_raw,162,2,(0,13,0),f28=0xf,f34=0x20202,f38=0,f3c=1)
+       put(mtbl+4*12,4,0,off6+2)
+       # Crouching X / 3X (mot 5 & 6, 5f @ off70+19..+23): heavy low lunging palm sweep!
+       if c70>=25:
+        _wframe(ftbl+(off70+19)*300,f12_raw,188,2,(1,0,0),f28=0xf,f34=2,f38=0xa,f3c=0)
+        _wframe(ftbl+(off70+20)*300,f12_raw,94,2,(1,0,0),vx=2200,f28=0xf,f34=2,f38=0,f3c=0)
+        _wframe(ftbl+(off70+21)*300,f12_raw,95,5,(1,0,0),f28=0xf,f34=0x20202,f38=1,f3c=0,aidx=4,abidx=bi_x2)
+        _wframe(ftbl+(off70+22)*300,f12_raw,96,4,(1,0,0),f28=0,f34=0x20202,f38=0,f3c=0)
+        _wframe(ftbl+(off70+23)*300,f12_raw,162,2,(0,13,0),f28=0xf,f34=2,f38=0,f3c=1)
+        put(mtbl+5*12,5,0,off70+19); put(mtbl+6*12,5,0,off70+19)
+       # Air Z (mot 7 = Flying Dropkick mot 68, 0 SP) & Air X (mot 8/9 = Backflip Vault mot 72, 0 SP),
+       # usable freely on BOTH Jump 1 AND Double Jump!
+       u.mem_write(mtbl+7*12,bytes(u.mem_read(mtbl+68*12,12)))
+       u.mem_write(mtbl+8*12,bytes(u.mem_read(mtbl+72*12,12)))
+       u.mem_write(mtbl+9*12,bytes(u.mem_read(mtbl+72*12,12)))
        # Native Double Jump: Forward (mot 38 @ off65+6..+14) & Neutral (mot 39 @ off65+15..+23)
        f35_1_raw=bytes(u.mem_read(fp35,300)) if fp35 else f17_raw
-       for djm,base_o,dvx in ((38,off65+6,600),(39,off65+15,0)):
-        _wframe(ftbl+base_o*300,f35_1_raw,115,2,(1,0,0),vx=dvx,vy=-2600,f28=0xf,f34=4,f3c=0)
-        u.mem_write(ftbl+base_o*300+0x30,struct.pack('<2h',0,160))
+       for djm,base_o,dvx in ((38,off65+6,800),(39,off65+15,0)):
+        _wframe(ftbl+base_o*300,f35_1_raw,115,2,(1,0,0),vx=dvx,vy=-3300,f28=0xf,f34=4,f3c=0)
+        u.mem_write(ftbl+base_o*300+0x30,struct.pack('<2h',0,148))
         _wframe(ftbl+(base_o+1)*300,f17_raw,118,3,(1,0,7),f28=0,f34=4,f3c=1)
         _wframe(ftbl+(base_o+2)*300,f17_raw,120,3,(1,0,7),f28=0,f34=4,f3c=1)
         _wframe(ftbl+(base_o+3)*300,f17_raw,121,3,(1,0,7),f28=0,f34=4,f3c=1)
@@ -2645,17 +2735,22 @@ if __name__=='__main__':
         _wframe(ftbl+(base_o+7)*300,f17_raw,126,3,(1,0,0),f28=0xf,f34=1,f3c=0)
         _wframe(ftbl+(base_o+8)*300,f17_raw,131,2,(0,0,0),f28=0xf,f34=1,f3c=1)
         put(mtbl+djm*12,9,0,base_o)
-      # Move Talisman Strike (original mot 3 f06..f17) into dedicated skill slot 81 so it cannot
-      # fire for 0 SP on raw Forward+X; clear mot 3 so Forward+X falls back cleanly to normal X/Z.
+      # Move Talisman Strike (original mot 3 f06..f17) into dedicated skill slot 81, and point mot 3
+      # (Forward 4/6+X and X>X follow-up) to mot 2's forward heavy palm half (off2+9, 16f) — distinct
+      # from Z (mot 1) and Neutral X reverse backstep (mot 2)!
       if read(mtbl+81*12)[0]==0 and read(mtbl+3*12)[0]>0:
        c3_b,u3_b,o3_b=read(mtbl+3*12,3)
        if c3_b>=18:
         put(mtbl+81*12,c3_b-6,u3_b,o3_b+6)
         fp81_rec=ftbl+(o3_b+12)*300
-        u.mem_write(fp81_rec+6,struct.pack('<h',12))
+        u.mem_write(fp81_rec+6,struct.pack('<h',8))
        else:
         u.mem_write(mtbl+81*12,bytes(u.mem_read(mtbl+3*12,12)))
-       u.mem_write(mtbl+3*12,bytes(u.mem_read(mtbl+1*12,12)))
+       c2_b,u2_b,o2_b=read(mtbl+2*12,3)
+       if c2_b>=25:
+        put(mtbl+3*12,16,u2_b,o2_b+9)
+       else:
+        u.mem_write(mtbl+3*12,bytes(u.mem_read(mtbl+2*12,12)))
       for dst_m,src_m in ((50,36),(52,230),(220,230),(221,32),(227,230),(232,231),(233,150),(234,230),(235,230)):
        if read(mtbl+src_m*12)[0]>0 and read(mtbl+dst_m*12)[0]==0:
         u.mem_write(mtbl+dst_m*12,bytes(u.mem_read(mtbl+src_m*12,12)))
@@ -2820,7 +2915,7 @@ if __name__=='__main__':
        if fp17 and fp12 and c7>=5 and c6>=2:
         f17_raw=bytes(u.mem_read(fp17,300))
         f12_raw=bytes(u.mem_read(fp12,300))
-        # Stand/Air Guard (mot 44/46 @ off7+3..+4)
+        # Standing Guard (mot 44 @ off7+3..+4)
         mg_0=ftbl+(off7+3)*300; mg_1=ftbl+(off7+4)*300
         u.mem_write(mg_0,f17_raw); u.mem_write(mg_0,struct.pack('<h',1)); u.mem_write(mg_0+6,struct.pack('<h',2))
         u.mem_write(mg_0+0xa,bytes([255,1,0,0])); u.mem_write(mg_0+0x11,bytes([1])); u.mem_write(mg_0+0x18,bytes([1,3]))
@@ -2828,7 +2923,7 @@ if __name__=='__main__':
         u.mem_write(mg_1,f17_raw); u.mem_write(mg_1,struct.pack('<h',1)); u.mem_write(mg_1+6,struct.pack('<h',-1))
         u.mem_write(mg_1+0xa,bytes([0,2,1,0])); u.mem_write(mg_1+0x11,bytes([0])); u.mem_write(mg_1+0x18,bytes([1,0]))
         put(mg_1+0x28,0xf); put(mg_1+0x34,1,0,1)
-        put(mtbl+44*12,2,0,off7+3); put(mtbl+46*12,2,0,off7+3)
+        put(mtbl+44*12,2,0,off7+3)
         # Crouching Guard (mot 45 @ off6+0..+1) using low crouch squat spr 116 & low crouch hurtbox bi_cr_m!
         cg_0=ftbl+off6*300; cg_1=ftbl+(off6+1)*300
         u.mem_write(cg_0,f12_raw); u.mem_write(cg_0,struct.pack('<h',116)); u.mem_write(cg_0+6,struct.pack('<h',2))
@@ -2838,8 +2933,8 @@ if __name__=='__main__':
         u.mem_write(cg_1+0xa,bytes([0,2,1,0])); u.mem_write(cg_1+0x11,bytes([0])); u.mem_write(cg_1+0x18,bytes([1,0]))
         put(cg_1+0x28,0xf); put(cg_1+0x34,2,0,1)
         put(mtbl+45*12,2,0,off6)
-       # Use Munak's spare frame slots freed from mot 70 (off70+12..+26) for Forward Jump (mot 35)
-       # and Double Jumps (mot 38/39). Do NOT invent synthetic Crouch Z/X or Air Z/X attacks!
+       # Use Munak's spare frame slots freed from mot 70 (off70+12..+30) for Forward Jump (mot 35),
+       # Double Jumps (mot 38/39), and True 4-frame airborne Air Guard (mot 46 @ off70+27..+30).
        f70_34_saved=bytes(u.mem_read(ftbl+(off70+34)*300,300)) if c70>=35 else None
        if c70>=35 and fp12:
         _write_munak_jump(off70+12,700,-2800,150,False)  # mot 35: Forward Jump (5f @ +12..+16)
@@ -2848,6 +2943,20 @@ if __name__=='__main__':
         put(mtbl+38*12,5,0,off70+17)
         _write_munak_jump(off70+22,0,-2500,150,True)     # mot 39: Neutral Double Jump (5f @ +22..+26)
         put(mtbl+39*12,5,0,off70+22)
+        if fp17:
+         f17_ag=bytes(u.mem_read(fp17,300))
+         for agi,(agspr,agdur,agend,ag11,ag18,ag28,ag34,ag38) in enumerate((
+          (1,3,(1,1,2),1,(1,3),0,4,0xa),
+          (1,3,(2,1,2),0,(1,0),0,4,0),
+          (115,3,(1,0,0),0,(1,0),0xf,1,0),
+          (0,2,(0,0,0),0,(1,0),0,1,0),
+         )):
+          agp=ftbl+(off70+27+agi)*300
+          u.mem_write(agp,f17_ag); u.mem_write(agp,struct.pack('<h',agspr)); u.mem_write(agp+6,struct.pack('<h',agdur))
+          u.mem_write(agp+0xa,bytes([255 if ag11 else 0,agend[0],agend[1],agend[2]]))
+          u.mem_write(agp+0x11,bytes([ag11])); u.mem_write(agp+0x18,bytes(ag18))
+          put(agp+0x28,ag28); put(agp+0x34,ag34,ag38,1)
+         put(mtbl+46*12,4,0,off70+27)
         # Preserve original Spinning Barrage (mot 81 <- mot 3) & Spirit Tempest (mot 83 <- mot 4 f10..f30),
         # clear enemy-AI op-5 repeat loops (f06 & f18) so neither skill ever hangs, and zero unused
         # synthetic slots (4..9) so we never invent fake moves or duplicate skills on basic buttons!
@@ -2944,11 +3053,23 @@ if __name__=='__main__':
         u.mem_write(rf+6,struct.pack('<h',3))
         put(rf+0x34,4); put(rf+0x3c,1)
        put(mtbl+28*12,5,0,off28)
+     # Lower Munak's high attack hitboxes to y2=+4 so she hits small enemies (Plankton, Lunatic, Vadon) cleanly!
+     if btbl:
+      for hm_m in (1,2,71,81,83):
+       cnt_m,_,off_m=read(mtbl+hm_m*12,3)
+       for fi_m in range(cnt_m):
+        fp_m=ftbl+(off_m+fi_m)*300
+        ac_m=read(fp_m+0x120)[0]
+        for k_m in range(min(ac_m,3)):
+         bi_m=signed32(read(fp_m+0x124+k_m*4)[0])
+         if bi_m>=0:
+          bx1,by1,bx2,by2=struct.unpack('<4h',u.mem_read(btbl+bi_m*8,8))
+          if by2<-20:u.mem_write(btbl+bi_m*8,struct.pack('<4h',bx1,by1,bx2,4))
     except Exception as err:
      print("secret-fix: Munak DAT patch skipped",err)
 
  def _tick_secret_player_fixes(slot_bits):
-  """Per-tick player-only fixes and skill-level scaling for Doppelganger & Kafra."""
+  """Per-tick player-only fixes, real combat ATK scaling, and resting regen stacking for secret characters."""
   if not any(j in ex3ui.data.SECRET_JOBS for j in _active_ui_jobs):return
   ps=read(0xadff5c,3)
   locked=bool(read(0x2563c18)[0] or read(0xadeafc)[0] or read(0xadff7c)[0])
@@ -2957,12 +3078,13 @@ if __name__=='__main__':
    if j not in ex3ui.data.SECRET_JOBS:continue
    p=ps[s]
    if not p:
-    _secret_run_ticks[s]=0;_secret_regen_ticks[s]=0
+    _secret_run_ticks[s]=0;_secret_regen_ticks[s]=0;_bongun_x_prev[s]=False
     continue
    bits=slot_bits[s] if s<len(slot_bits) else 0
    act=u.mem_read(p+0x60,1)[0]
    frm=u.mem_read(p+0x61,1)[0]
    st_p=read(p+0x814)[0]
+   c_p=read(p+0x81c)[0]
    if st_p:
     hp_now=signed32(read(st_p+0x18)[0])
     if hp_now<=0:
@@ -2976,27 +3098,43 @@ if __name__=='__main__':
    ridx=call(0x456790,s)
    rec=call(0x4562e0,ridx if ridx<30 else s)
    sk_map=_SECRET_ACT_SKILL.get(j,{})
-   active_lv=read(rec+0x54+4*sk_map[act])[0] if (rec and act in sk_map) else 0
-   if st_p and rec:
+   active_sid=sk_map.get(act)
+   active_lv=read(rec+0x54+4*active_sid)[0] if (rec and active_sid is not None) else 0
+   if c_p and rec:
+    # Apply Mastery (+3%/Lv) and active skill level scaling directly to EX3's combat ATK/MATK
+    # basis-point multipliers (combat+0x58 & combat+0x64, 10000=100%), NEVER to st_p+0x44/0x48
+    # (which are HP/SP regen speed rates!). Preserve any external buffs (Blessing/Provoke/etc.).
     lv5=min(10,read(rec+0x54+4*5)[0])
     base_pct=100+3*lv5
-    if active_lv>0:
+    if j==16 and active_sid in (10,3):
+     eff_pct=((100+5*min(10,active_lv))*base_pct)//100
+    elif active_lv>0:
      eff_pct=((70+6*min(10,active_lv))*base_pct)//100
     else:
      eff_pct=base_pct
-    put(st_p+0x44,eff_pct);put(st_p+0x48,eff_pct)
-    # Passive Dark Vitality / Storage Vigor (sid 7) & Shadow Aura / Express Service (sid 2)
+    for idx_m,off_m in ((0,0x58),(1,0x64)):
+     cur_v=signed32(read(c_p+off_m)[0])
+     if cur_v>0 and cur_v!=_secret_last_bps[s][idx_m]:
+      _secret_base_bps[s][idx_m]=cur_v
+     new_v=max(100,(_secret_base_bps[s][idx_m]*eff_pct)//100)
+     put(c_p+off_m,new_v)
+     _secret_last_bps[s][idx_m]=new_v
+   if st_p and rec:
+    # Passive Dark Vitality / Storage Vigor / Spirit Vitality / Soul Vitality (sid 7) &
+    # Shadow Aura / Express Service / Hopping Rhythm / Floating Grace (sid 2).
+    # Include act==13 (crouch hold / resting) so passive regen ALWAYS stacks cleanly with
+    # EX3's native resting recovery instead of getting cancelled on frame 3!
     lv7=min(10,read(rec+0x54+4*7)[0])
     lv2=min(10,read(rec+0x54+4*2)[0])
     hp=signed32(read(st_p+0x18)[0]);mhp=signed32(read(st_p+0x1c)[0])
     sp=signed32(read(st_p+0x20)[0]);msp=signed32(read(st_p+0x24)[0])
-    if hp>0 and ((lv7>0 and act in (0,12)) or (lv2>0 and act in (0,10,12,55,61))):
-     _secret_regen_ticks[s]+=1
+    if hp>0 and ((lv7>0 and act in (0,12,13)) or (lv2>0 and act in (0,10,12,13,55,61))):
+     _secret_regen_ticks[s]+=2 if act==13 else 1
      iv=max(30,130-8*(lv7+lv2//2))
      if _secret_regen_ticks[s]>=iv:
       _secret_regen_ticks[s]=0
-      h_gain=max(1,(mhp*(lv7+lv2))//600) if hp<mhp else 0
-      s_gain=max(1,(msp*(lv7+lv2))//700) if sp<msp else 0
+      h_gain=max(2,(mhp*(lv7+lv2))//450) if hp<mhp else 0
+      s_gain=max(2,(msp*(lv7+lv2))//350) if sp<msp else 0
       if h_gain:put(st_p+0x18,min(mhp,hp+h_gain))
       if s_gain:put(st_p+0x20,min(msp,sp+s_gain))
     else:
@@ -3022,6 +3160,7 @@ if __name__=='__main__':
     if act==46 and frm==1 and (bits&64)==0 and st_p:
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
+
    elif j==15:
     # 1. Kafra 66 Sprint fix: exit sprint loop cleanly when EX3 masks pad for area/stage transitions.
     if act==55:
@@ -3067,16 +3206,28 @@ if __name__=='__main__':
      elif act not in (90,93):
       _kafra_branch_armed[s]=False
    elif j in (16,17):
-    # - Both Bongun (16) and Munak (17) now use native airborne flags (f34=4, f3c=1) for double jump,
-    #   air attacks (mot 7/8/9), and air guard.
-    # - Safety net: if any hitstun/transition ever leaves y < 0 in mot 0 or in a falling loop with
-    #   zeroed gravity (vy<=0 and ay==0 in physics block FUN_00453120(p+0xb8)), restore gravity so
-    #   neither character can ever float in midair without falling!
+    # - Bongun unconditional X > X natural combo (with input buffer): pressing X again at any point
+    #   during mot 2 (f01..f07) queues the follow-up and chains straight into Forward Heavy Palm Smash
+    #   (mot 3) at f04..f07 on hit OR whiff!
+    if j==16:
+     x_now=bool(bits&32)
+     if act==2 and not locked:
+      if frm>=1 and x_now and not _bongun_x_prev[s]:_bongun_xx_buf[s]=True
+      if _bongun_xx_buf[s] and 4<=frm<=7:
+       _bongun_xx_buf[s]=False
+       u.mem_write(p+0x60,bytes([3,0]));put(p+0x6c,0)
+       act=3;frm=0
+     else:
+      _bongun_xx_buf[s]=False
+     _bongun_x_prev[s]=x_now
+    # - Safety net: if any hitstun/air-guard/transition ever leaves y < 0 in a grounded state or with
+    #   zeroed gravity (vy==0 and ay==0), restore gravity so neither character can EVER float or
+    #   air-walk or sky-climb with Guard+Jump+Up!
     # - Drain Air Guard gauge cleanly if C is released midair.
     py=signed32(read(p+0x9c)[0])
-    if py<0 and act in (0,12,13,14,27,28,35,36,37,38,39):
+    if py<0 and act in (0,10,12,13,14,27,28,35,36,37,38,39,44,45,46):
      vb=call(0x453120,p+0xb8)
-     if act in (0,12,13,14):
+     if act in (0,10,12,13,14,44,45):
       fall_f=10 if j==16 else 1
       u.mem_write(p+0x60,bytes([36,fall_f]));put(p+0x6c,0)
       if vb:
@@ -3084,9 +3235,253 @@ if __name__=='__main__':
        if signed32(read(vb+12)[0])<=0:put(vb+12,150)
      elif vb and signed32(read(vb+4)[0])==0 and signed32(read(vb+12)[0])==0:
       put(vb+4,300); put(vb+12,150)
-    elif act==46 and (bits&64)==0 and st_p:
+    if act==46 and frm==1 and (bits&64)==0 and st_p:
      gd=signed32(read(st_p+0x28)[0])
      if gd>0:put(st_p+0x28,max(0,gd-4))
+
+ # Toggleable gameplay modifiers loaded from modifiers.ini (next to the app/exe).
+ # Zero overhead when all values are at defaults (1 / 1.0).
+ _MOD_DEFAULTS={
+  "enemy_count":1,
+  "enemy_hp":1.0,
+  "mvp_hp":1.0,
+  "enemy_damage":1.0,
+  "player_damage":1.0,
+  "exp_rate":1.0,
+  "max_active_enemies":48,
+ }
+ _MOD_TEMPLATE="""# RBO EX3 Gameplay Modifiers (edit before opening the game or before entering a stage)
+# Leave values at 1 / 1.0 for standard unmodified gameplay.
+[Modifiers]
+enemy_count = 1
+enemy_hp = 1.0
+mvp_hp = 1.0
+enemy_damage = 1.0
+player_damage = 1.0
+exp_rate = 1.0
+max_active_enemies = 48
+"""
+ _mods=dict(_MOD_DEFAULTS)
+ _mod_spawn_hooked=[False]
+ _mod_replaying=[False]
+ _mod_spawn_q=[]
+ _mod_scaled_enemies={}
+ _mod_enemy_bps={}
+ _mod_player_base_bps=[[10000,10000],[10000,10000],[10000,10000]]
+ _mod_player_last_bps=[[0,0],[0,0],[0,0]]
+ _mod_player_exp=[None,None,None]
+ # Known RBO / EX1-EX3 Boss & MVP character IDs (fallback: any enemy with base MaxHP >= 8000).
+ _MVP_BOSS_CIDS={16,22,31,32,37,43,45,48,50,51,57,61,62,63,68,72,73,74,80,82,85,87,90,95,97,100,105,110,117,118,120,122,125}
+ _NON_COMBAT_CIDS={0,1,2,3,4,5,6,7,8,9,10,11,12,13}
+
+ def _modifiers_ini_path():
+  env_p=os.getenv("EX3_MODIFIERS","").strip()
+  if env_p:return Path(env_p)
+  if os.getenv("EX3_TEST_MUTE"):return None
+  cand=_recomp_root/"modifiers.ini"
+  if cand.is_file():return cand
+  return cand
+
+ def _load_modifiers():
+  import configparser
+  _mods.clear(); _mods.update(_MOD_DEFAULTS)
+  p=_modifiers_ini_path()
+  if p is None:return _mods
+  if not p.is_file():
+   if interactive:
+    try:p.write_text(_MOD_TEMPLATE,encoding="utf-8")
+    except OSError:
+     try:
+      p=_work_root/"modifiers.ini"
+      if not p.is_file():p.write_text(_MOD_TEMPLATE,encoding="utf-8")
+     except OSError:return _mods
+   else:return _mods
+  try:
+   cp=configparser.ConfigParser(inline_comment_prefixes=(';', '#'))
+   cp.read(p,encoding="utf-8")
+   sec=cp["Modifiers"] if "Modifiers" in cp else {}
+   def _get_int(k,lo,hi,dft):
+    try:return max(lo,min(hi,int(float(str(sec.get(k,dft)).strip()))))
+    except Exception:return dft
+   def _get_flt(k,lo,hi,dft):
+    try:return max(lo,min(hi,float(str(sec.get(k,dft)).strip())))
+    except Exception:return dft
+   _mods["enemy_count"]=_get_int("enemy_count",1,5,1)
+   _mods["enemy_hp"]=_get_flt("enemy_hp",0.1,20.0,1.0)
+   _mods["mvp_hp"]=_get_flt("mvp_hp",0.1,20.0,1.0)
+   _mods["enemy_damage"]=_get_flt("enemy_damage",0.1,10.0,1.0)
+   _mods["player_damage"]=_get_flt("player_damage",0.1,10.0,1.0)
+   _mods["exp_rate"]=_get_flt("exp_rate",0.1,10.0,1.0)
+   _mods["max_active_enemies"]=_get_int("max_active_enemies",16,120,48)
+  except Exception as err:
+   print("modifiers: failed to parse",p,err)
+  active={k:v for k,v in _mods.items() if v!=_MOD_DEFAULTS[k]}
+  if active:
+   print("modifiers active:",active,flush=True)
+  return _mods
+
+ def _on_spawn_425170(uc,pc,sz,usr):
+  if _mod_replaying[0] or _mods["enemy_count"]<=1:return
+  if read(0xadeafc)[0] or read(0xadff7c)[0]:return
+  args=read(reg(UC_X86_REG_ESP)+4,13)
+  _mod_spawn_q.append((1,args))
+
+ def _on_spawn_4252e0(uc,pc,sz,usr):
+  if _mod_replaying[0] or _mods["enemy_count"]<=1:return
+  if read(0xadeafc)[0] or read(0xadff7c)[0]:return
+  args=read(reg(UC_X86_REG_ESP)+4,12)
+  # Only duplicate regular enemies (arg0==2, arg1==3); never NPCs/props (arg0==5, arg1==4).
+  if args[0]==2 and args[1]==3:
+   _mod_spawn_q.append((2,args))
+
+ def _reset_battle_modifiers():
+  _load_modifiers()
+  _mod_spawn_q.clear()
+  _mod_scaled_enemies.clear()
+  _mod_enemy_bps.clear()
+  _mod_player_base_bps[:]=[[10000,10000],[10000,10000],[10000,10000]]
+  _mod_player_last_bps[:]=[[0,0],[0,0],[0,0]]
+  _mod_player_exp[:]=[None,None,None]
+  if _mods["enemy_count"]>1 and not _mod_spawn_hooked[0]:
+   u.hook_add(UC_HOOK_CODE,_on_spawn_425170,begin=0x425170,end=0x425170)
+   u.hook_add(UC_HOOK_CODE,_on_spawn_4252e0,begin=0x4252e0,end=0x4252e0)
+   _mod_spawn_hooked[0]=True
+
+ def _tick_battle_modifiers():
+  ec=_mods["enemy_count"]
+  ehp=_mods["enemy_hp"]
+  mhp_mul=_mods["mvp_hp"]
+  edmg=_mods["enemy_damage"]
+  pdmg=_mods["player_damage"]
+  expr=_mods["exp_rate"]
+  if ec==1 and abs(ehp-1.0)<1e-4 and abs(mhp_mul-1.0)<1e-4 and abs(edmg-1.0)<1e-4 and abs(pdmg-1.0)<1e-4 and abs(expr-1.0)<1e-4:
+   return
+  ps=read(0xadff5c,3)
+  pset={p for p in ps if p}
+  # 1. Replay regular enemy spawns when enemy_count > 1 (respecting max_active_enemies FPS cap
+  #    and skipping bosses/MVPs, NPCs/props, and cutscenes).
+  if _mod_spawn_q and ec>1:
+   q=list(_mod_spawn_q); _mod_spawn_q.clear()
+   if not read(0xadeafc)[0] and not read(0xadff7c)[0]:
+    # Snapshot current enemy actors & active combat count.
+    active_cnt=0
+    cid_sample={}
+    ep=read(0x22e84ec+0x974)[0]; seen=set()
+    while ep and ep not in seen:
+     seen.add(ep)
+     if ep not in pset:
+      st=read(ep+0x814)[0]
+      if st and signed32(read(st+0x18)[0])>0 and (read(ep+0x28)[0]&0x12)==0x12:
+       active_cnt+=1
+       ecid=read(ep+0x34)[0]
+       if ecid not in cid_sample:
+        cid_sample[ecid]=(signed32(read(st+0x1c)[0]),read(ep+0x28)[0])
+     ep=read(ep+4)[0]
+    cap=_mods["max_active_enemies"]
+    _mod_replaying[0]=True
+    try:
+     for kind,args in q:
+      if active_cnt>=cap:break
+      cid=args[3] if kind==1 else args[4]
+      if cid in _MVP_BOSS_CIDS or cid in _NON_COMBAT_CIDS:continue
+      samp=cid_sample.get(cid)
+      if samp is not None:
+       s_mhp,s_f28=samp
+       orig_mhp=_mod_scaled_enemies.get(cid,s_mhp)
+       if s_mhp<=0 or s_mhp>=8000 or (s_f28&0x12)!=0x12:continue
+      for k in range(1,ec):
+       if active_cnt>=cap:break
+       dx=(1 if (k&1) else -1)*(36*((k+1)//2))
+       nargs=list(args)
+       if kind==1:
+        # Find an unused enemy AI slot (0..31 in 0xaad560) so we never clobber an active enemy slot.
+        fs=None
+        for cand_s in range(32):
+         if read(0xaad560+4*cand_s)[0]==0:fs=cand_s;break
+        if fs is None:break
+        nargs[0]=fs
+        nargs[5]=max(0x40,signed32(args[5])+dx)&0xffffffff
+        extra=call(0x425170,*nargs)
+       else:
+        nargs[6]=max(0x40,signed32(args[6])+dx)&0xffffffff
+        extra=call(0x4252e0,*nargs)
+       if extra:
+        call(0x447790,extra)
+        active_cnt+=1
+    except Exception as err:
+     print("modifiers: spawn duplicate skipped",err)
+    finally:
+     _mod_replaying[0]=False
+  # 2. Scale enemy & MVP HP and enemy outgoing damage.
+  if abs(ehp-1.0)>1e-4 or abs(mhp_mul-1.0)>1e-4 or abs(edmg-1.0)>1e-4:
+   ep=read(0x22e84ec+0x974)[0]; seen=set()
+   live_enemies=set()
+   while ep and ep not in seen:
+    seen.add(ep)
+    if ep not in pset:
+     st=read(ep+0x814)[0]
+     if st and (read(ep+0x28)[0]&0x12)==0x12:
+      mhp_now=signed32(read(st+0x1c)[0])
+      if mhp_now>0:
+       live_enemies.add(ep)
+       if ep not in _mod_scaled_enemies:
+        ecid=read(ep+0x34)[0]
+        is_mvp=(ecid in _MVP_BOSS_CIDS) or (mhp_now>=8000) or bool(read(0x256b798)[0])
+        hmul=mhp_mul if is_mvp else ehp
+        if abs(hmul-1.0)>1e-4:
+         nmhp=max(1,int(round(mhp_now*hmul)))
+         chp=signed32(read(st+0x18)[0])
+         nhp=max(1,int(round(chp*hmul))) if chp>0 else chp
+         put(st+0x1c,nmhp); put(st+0x18,min(nmhp,nhp))
+        _mod_scaled_enemies[ep]=(st,mhp_now,is_mvp)
+       if abs(edmg-1.0)>1e-4:
+        c_p=read(ep+0x81c)[0]
+        if c_p:
+         base_pair,last_pair=_mod_enemy_bps.get(ep,([10000,10000],[0,0]))
+         for idx_m,off_m in ((0,0x58),(1,0x64)):
+          cv=signed32(read(c_p+off_m)[0])
+          if cv>0 and cv!=last_pair[idx_m]:base_pair[idx_m]=cv
+          nv=max(100,int(round(base_pair[idx_m]*edmg)))
+          put(c_p+off_m,nv); last_pair[idx_m]=nv
+         _mod_enemy_bps[ep]=(base_pair,last_pair)
+    ep=read(ep+4)[0]
+   if len(_mod_scaled_enemies)>len(live_enemies)+32:
+    for k in list(_mod_scaled_enemies):
+     if k not in live_enemies:
+      _mod_scaled_enemies.pop(k,None); _mod_enemy_bps.pop(k,None)
+  # 3. Scale player outgoing damage (for both standard & secret jobs, preserving buffs/mastery).
+  if abs(pdmg-1.0)>1e-4:
+   for s,p in enumerate(ps):
+    if not p:continue
+    c_p=read(p+0x81c)[0]
+    if not c_p:continue
+    for idx_m,off_m in ((0,0x58),(1,0x64)):
+     cv=signed32(read(c_p+off_m)[0])
+     if cv>0 and cv!=_mod_player_last_bps[s][idx_m]:
+      _mod_player_base_bps[s][idx_m]=cv
+     nv=max(100,int(round(_mod_player_base_bps[s][idx_m]*pdmg)))
+     put(c_p+off_m,nv)
+     _mod_player_last_bps[s][idx_m]=nv
+     if _active_ui_jobs[s] in ex3ui.data.SECRET_JOBS:
+      _secret_last_bps[s][idx_m]=nv
+  # 4. Scale player EXP gains (monitor rpg_p + 0x0c delta).
+  if abs(expr-1.0)>1e-4:
+   for s,p in enumerate(ps):
+    if not p:
+     _mod_player_exp[s]=None;continue
+    rpg=read(p+0x818)[0]
+    if not rpg:continue
+    lv=signed32(read(rpg+0x08)[0])
+    cur_exp=signed32(read(rpg+0x0c)[0])
+    prev=_mod_player_exp[s]
+    if prev is not None and lv==prev[0] and cur_exp>prev[1]:
+     delta=cur_exp-prev[1]
+     bonus=int(round(delta*(expr-1.0)))
+     if bonus!=0:
+      new_exp=max(0,cur_exp+bonus)
+      put(rpg+0x0c,new_exp)
+      cur_exp=new_exp
+    _mod_player_exp[s]=(lv,cur_exp)
 
  def draw_modern_party_cards_hud():
   global _hud_tex_ver
@@ -6344,6 +6739,7 @@ if __name__=='__main__':
    print('PASS: EX3 battle scene opened on stage',cursor)
    assert call(0x46c1c0)==1 and call(0x43be20,0)==1
    _patch_secret_player_slots()
+   _reset_battle_modifiers()
    call(0x43bea0)
    _patch_secret_player_slots()
    checkpoint(None if call(0x433fb0) else cursor)
@@ -6406,6 +6802,7 @@ if __name__=='__main__':
    out=call(0x43c170)&255
    _tick_arena_pre_go_guard()
    _tick_secret_player_fixes(_slot_bits)
+   _tick_battle_modifiers()
    if _pending_boss_warning[0]:
     _pending_boss_warning[0]=False
     if read(0x256b798)[0]==0:call(0x46de10)
@@ -6453,6 +6850,7 @@ if __name__=='__main__':
     guide_show_all=False
     guide_keys=0
     guide_block=0
+    guide_comp_buf=None
     def battle_guide(slot,scroll=0,show_all=False):
      addr=party[slot-1][0] if slot else record
      cls=_active_ui_jobs[slot] if (slot<len(_active_ui_jobs) and _active_ui_jobs[slot] in ex3ui.data.JOBS) else read(addr)[0]
@@ -6524,23 +6922,29 @@ if __name__=='__main__':
       if guide_slot is not None:
        if pressed & (128|32|256):
         guide_slot=None
+        guide_comp_buf=None
         guide_block=key
         key=0
+        fps_t0=time.monotonic();fps_cnt=0;deadline=fps_t0
         print('Returned to pause menu',read(0x2563c18)[0],flush=True)
        elif pressed & 64:
         guide_show_all=not guide_show_all
         guide_scroll=0
         guide_scene=battle_guide(guide_slot,0,guide_show_all)
+        guide_comp_buf=None
        elif pressed & 4:
         guide_scroll=max(0,guide_scroll-1)
         guide_scene=battle_guide(guide_slot,guide_scroll,guide_show_all)
+        guide_comp_buf=None
        elif pressed & 8:
         guide_scroll+=1
         guide_scene=battle_guide(guide_slot,guide_scroll,guide_show_all)
+        guide_comp_buf=None
        elif pressed & 3 and party:
         guide_slot=(guide_slot+(1 if pressed&1 else -1))%(1+len(party))
         guide_scroll=0
         guide_scene=battle_guide(guide_slot,0,guide_show_all)
+        guide_comp_buf=None
       elif pressed&128 and read(0x2563c18)[0]:
        guide_slot=0
        guide_scroll=0
@@ -6548,14 +6952,17 @@ if __name__=='__main__':
        guide_scene=battle_guide(guide_slot,0,False)
        guide_scale=window.battleScale() if interactive else 1
        guide_background=(hd_buf if guide_scale==2 else frame_buf).raw
+       guide_comp_buf=None
       elif pressed&64 and read(0x2563c18)[0]:
        toggle_ui_style()
        guide_block|=64
        key&=~64
       if guide_slot is not None:
        if interactive and _set_battle_state:_set_battle_state(0)
-       _gbuf=ex3ui.present(bytearray(guide_background),guide_scene,scale=guide_scale)
-       window.presentSized((c.c_char*len(_gbuf)).from_buffer(_gbuf),guide_scale)
+       if guide_comp_buf is None:
+        _gbuf=ex3ui.present(bytearray(guide_background),guide_scene,scale=guide_scale)
+        guide_comp_buf=(c.c_char*len(_gbuf)).from_buffer(_gbuf)
+       window.presentSized(guide_comp_buf,guide_scale)
        time.sleep(1/60)
        deadline=time.monotonic()
        continue

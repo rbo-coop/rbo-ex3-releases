@@ -282,14 +282,14 @@ SECRET_SKILLS = {
         Skill(4,  'Shadow Branch',   None, 'active',  '623B', 'Signature ultimate: invulnerable shadow vanish that summons two attacking Kafra clones.'),
     )},
     16: {s.sid: s for s in (
-        Skill(5,  'Jiangshi Mastery', None, 'passive', None,   'Boosts Bongun claw, leap & talisman skill damage (+3%/Lv).'),
-        Skill(8,  'Talisman Strike',  None, 'active',  '236A', 'Backstep into a charged spiritual palm strike that launches foes.'),
-        Skill(3,  'Backflip Vault',   None, 'active',  '623A', 'Evasive spinning backflip kick that knocks enemies back.'),
-        Skill(7,  'Spirit Vitality',  None, 'passive', None,   'Passively accelerates Bongun HP and SP recovery while resting.'),
+        Skill(5,  'Jiangshi Mastery', None, 'passive', None,   'Boosts Bongun claw, leap & talisman damage (+3%/Lv).'),
+        Skill(8,  'Talisman Strike',  None, 'active',  '236A', 'Backstep into a heavy charged spiritual palm strike that launches foes (12 SP).'),
+        Skill(3,  'Backflip Vault',   None, 'active',  '623A', '0-SP evasive spinning backflip kick (also Air X); leveling boosts its damage.'),
+        Skill(7,  'Spirit Vitality',  None, 'passive', None,   'Passively accelerates Bongun HP and SP recovery and stacks with resting.'),
         Skill(2,  'Hopping Rhythm',   None, 'passive', None,   'Keeps HP and SP regenerating while hopping across the stage.'),
-        Skill(10, 'Flying Dropkick',  None, 'active',  '22A',  'Diving flying dropkick that crashes into enemies ahead.'),
-        Skill(11, 'Earthquake Leap',  None, 'active',  '22B',  'Heavy leaping ground smash that launches nearby foes.'),
-        Skill(4,  'Payon Seal Rush',  None, 'active',  '623B', 'Signature ultimate: high-speed Payon sprint straight into Earthquake Leap.'),
+        Skill(10, 'Flying Dropkick',  None, 'active',  '22A',  '0-SP diving flying dropkick (also Air Z); leveling boosts its damage.'),
+        Skill(11, 'Earthquake Leap',  None, 'active',  '22B',  'Heavy leaping ground smash that launches nearby foes (18 SP).'),
+        Skill(4,  'Payon Seal Rush',  None, 'active',  '623B', 'Signature ultimate: high-speed Payon sprint straight into Earthquake Leap (26 SP).'),
     )},
     17: {s.sid: s for s in (
         Skill(5,  'Spirit Mastery',   None, 'passive', None,   'Boosts Munak claw, barrage & talisman skill damage (+3%/Lv).'),
@@ -347,13 +347,13 @@ SECRET_SKILL_NOTES = {
     },
     16: {
         5: 'Up to +30% ATK at Lv 10.',
-        8: 'Unlocks Talisman Strike (76-130% power by Lv).',
-        3: 'Unlocks Backflip Vault (76-130% power by Lv).',
+        8: 'Unlocks Talisman Strike (76-130% power by Lv, 12 SP).',
+        3: 'Always free (0 SP, Air X / 623+Z); +5% power/Lv.',
         7: 'Stacks with Sit / Rest.',
         2: 'Active while hopping/walking.',
-        10: 'Unlocks Flying Dropkick (76-130% power by Lv).',
-        11: 'Unlocks Earthquake Leap (76-130% power by Lv).',
-        4: 'Unlocks Payon Seal Rush (76-130% power by Lv).',
+        10: 'Always free (0 SP, Air Z / 22+Z); +5% power/Lv.',
+        11: 'Unlocks Earthquake Leap (76-130% power by Lv, 18 SP).',
+        4: 'Unlocks Payon Seal Rush (76-130% power by Lv, 26 SP).',
     },
     17: {
         5: 'Up to +30% ATK at Lv 10.',
@@ -663,11 +663,13 @@ MOVES = {
         move('k_hammer','Hammer Fall','air 6B','Smash downward from midair with a heavy hammer swing.'),
         move('k_corp','Kafra CORP.','A+B','Hold Z+X briefly to summon five Kafra clones against foes.',INT=20,DEX=10)),
     16: (
-        move('b_claw','Jiangshi Claws','A','Three-hit hopping claw combo with knockback finisher; chains into X and skills.'),
-        move('b_heavy','Sleeve Lash','B','Two-hit sleeve whip into heavy knockdown palm smash.'),
-        move('b_djump','Double Somersault','air 8','Midair somersault double jump.'),
-        move('b_airdrop','Aerial Dropkick','air 22A','Use Flying Dropkick in midair (22 SP).',(10,1),AGI=10),
-        move('b_airvault','Aerial Backflip Vault','air 623A','Use Backflip Vault in midair (18 SP).',(3,1),AGI=20)),
+        move('b_claw','Jiangshi Claws','A','Three-hit hopping claw combo hitting low enemies; cancels into X and skills.'),
+        move('b_backstep','Backstep Lash','B','Reverse evasive sleeve sweep; press X again (X > X) unconditionally for Heavy Palm.'),
+        move('b_fwdpalm','Forward Heavy Palm','6B','Advancing knockdown palm smash (also X > X); cancels freely into specials.'),
+        move('b_lowz','Low Claw / Low Palm','2A','Crouching low attacks (2+Z / 2+X) that catch small ground enemies cleanly.'),
+        move('b_djump','Double Somersault','air 8','High midair somersault double jump.'),
+        move('b_airdrop','Aerial Dropkick','air A','Free 0-SP diving dropkick usable on Jump 1 & Double Jump (also 22+Z).'),
+        move('b_airvault','Aerial Backflip Vault','air B','Free 0-SP spinning backflip kick usable on Jump 1 & Double Jump (also 623+Z).')),
     17: (
         move('m_claw','Cursed Claws','A','Three-hit claw combo with knockback finisher; chains into X and skills.'),
         move('m_heavy','Spirit Flurry','B','Rapid five-hit claw slash combo with knockback finisher.'),
@@ -715,8 +717,8 @@ def _fmt_sec(ticks):
 _SECRET_SKILL_SP = {
     14: {8: 25, 9: 35, 3: 35, 10: 30, 11: 28, 4: 55},
     15: {8: 25, 9: 30, 3: 35, 10: 25, 11: 35, 4: 55},
-    16: {8: 25, 3: 18, 10: 22, 11: 30, 4: 45},
-    17: {8: 25, 9: 45, 10: 15, 11: 25},
+    16: {8: 12, 3: 0, 10: 0, 11: 18, 4: 26},
+    17: {8: 20, 9: 35, 10: 12, 11: 20},
 }
 
 
@@ -727,9 +729,11 @@ def _skill_stat_at(job, sid, lv):
             return f'+{3 * lv}% ATK'
         if sid == 7:
             iv = max(30, 130 - 8 * lv) / 60.0
-            return f'Regen every {iv:.2f}s (+{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP)'
+            return f'Every {iv:.1f}s: +{lv / 4.5:.1f}% HP, +{lv / 3.5:.1f}% SP (2x rest)'
         if sid == 2:
-            return f'Move regen +{lv / 6:.2f}% HP / +{lv / 7:.2f}% SP (stacks w/ Lv7)'
+            return f'Move +{lv / 4.5:.1f}% HP, +{lv / 3.5:.1f}% SP (stacks w/ Lv7)'
+        if job == 16 and sid in (10, 3):
+            return f'{100 + 5 * lv}% power \u00b7 0 SP'
         sp = _SECRET_SKILL_SP.get(job, {}).get(sid)
         return f'{70 + 6 * lv}% skill power \u00b7 {sp} SP' if sp else f'{70 + 6 * lv}% skill power'
 
