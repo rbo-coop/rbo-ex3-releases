@@ -2543,7 +2543,7 @@ if __name__=='__main__':
        afp=call(0x448500,p,jm,afi)
        if afp:
         put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
-        if 3<=afi<=11:u.mem_write(afp+0xd,bytes([12]))
+        if 2<=afi<=11:u.mem_write(afp+0xd,bytes([12]))
       for lfi,ldur in ((12,3),(13,3)):
        lfp=call(0x448500,p,jm,lfi)
        if lfp:
@@ -2565,12 +2565,16 @@ if __name__=='__main__':
       fp2=call(0x448500,p,2,fi)
       if fp2:put(fp2+0x34,0x20201)
      # Fix Bongun Flying Dropkick / Air Z (mot 68): crisp diving dropkick usable freely in midair
-     # (Jump 1 & Double Jump) or on ground (22+Z), preserving airborne posture & unconditional cancel.
+     # (Jump 1 & Double Jump) or on ground (22+Z). Set landing frame end[2]=6 on f00/f01 (matching
+     # Swordman mot 7) so touching the ground during startup lands cleanly on f06 instead of looping
+     # f00->f00 forever, and give f02 a slight upward hop (vy=-550) so ground 22+Z leaps cleanly!
      for fi in (0,1):
       fp68=call(0x448500,p,68,fi)
-      if fp68:put(fp68+0x28,0); put(fp68+0x34,4)
+      if fp68:
+       put(fp68+0x28,0); put(fp68+0x34,4)
+       u.mem_write(fp68+0xb,bytes([1,0,6]))
      fp68_2=call(0x448500,p,68,2)
-     if fp68_2:u.mem_write(fp68_2+0x2c,struct.pack('<4h',750,180,0,145))
+     if fp68_2:u.mem_write(fp68_2+0x2c,struct.pack('<4h',780,-550,0,150))
      for fi in (2,3,4):
       fp68=call(0x448500,p,68,fi)
       if fp68:put(fp68+0x34,0x20204)
@@ -2579,11 +2583,14 @@ if __name__=='__main__':
      for fi,dur in ((8,3),(11,4),(12,4),(13,3)):
       fp68=call(0x448500,p,68,fi)
       if fp68:u.mem_write(fp68+6,struct.pack('<h',dur))
-     # Fix Bongun Backflip Vault / Air X (mot 72): airborne posture (f34=4 / 0x20204) so it works
-     # cleanly in midair on Jump 1 & Double Jump as well as on ground (623+Z) without freezing!
+     # Fix Bongun Backflip Vault / Air X (mot 72): set landing frame end[2]=5 on f00/f01 (matching
+     # Swordman mot 8) so pressing Air X right before touching the ground lands cleanly on f05 -> mot 0
+     # instead of looping f00->f00 forever!
      for fi in (0,1):
       fp72=call(0x448500,p,72,fi)
-      if fp72:put(fp72+0x28,0); put(fp72+0x34,4)
+      if fp72:
+       put(fp72+0x28,0); put(fp72+0x34,4)
+       u.mem_write(fp72+0xb,bytes([1,0,5]))
      fp72_2=call(0x448500,p,72,2)
      if fp72_2:u.mem_write(fp72_2+0x2c,struct.pack('<4h',-950,-1150,0,135))
      for fi in (2,3,4):
