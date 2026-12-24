@@ -668,7 +668,7 @@ MOVES = {
         move('b_fwdpalm','Forward Heavy Palm','6B','Advancing knockdown palm smash (also X > X); cancels freely into specials.'),
         move('b_lowz','Low Claw / Low Palm','2A','Crouching low attacks (2+Z / 2+X) that catch small ground enemies cleanly.'),
         move('b_djump','Double Somersault','air 8','High midair somersault double jump.'),
-        move('b_airdrop','Aerial Dropkick','air A','Free 0-SP diving dropkick usable on Jump 1 & Double Jump (also 22+Z).'),
+        move('b_airdrop','Aerial Dropkick','air A','0-SP diving dropkick on Jump 1 & Double Jump (also auto anti-airs foes or 22+Z).'),
         move('b_airvault','Aerial Backflip Vault','air B','Free 0-SP spinning backflip kick usable on Jump 1 & Double Jump (also 623+Z).')),
     17: (
         move('m_claw','Cursed Claws','A','Three-hit claw combo with knockback finisher; chains into X and skills.'),

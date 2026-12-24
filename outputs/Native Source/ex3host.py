@@ -2529,7 +2529,7 @@ if __name__=='__main__':
       fp3_11=call(0x448500,p,3,11)
       bi3=signed32(read(fp3_11+0x124)[0]) if (fp3_11 and read(fp3_11+0x120)[0]) else 114
       if bi3>=0:u.mem_write(btbl+bi3*8,struct.pack('<4h',-44,-155,108,4))
-     # 5. Higher, responsive jumps & clear enemy-AI auto-counter proximity boxes/events on mot 35/36!
+     # 5. Higher, responsive jumps with authentic auto anti-air proximity counter preserved on mot 35/36!
      fp35=call(0x448500,p,35,1)
      if fp35:u.mem_write(fp35+0x2c,struct.pack('<4h',850,-3500,0,148))
      fp36=call(0x448500,p,36,1)
@@ -2543,7 +2543,6 @@ if __name__=='__main__':
        afp=call(0x448500,p,jm,afi)
        if afp:
         put(afp+0x28,0); put(afp+0x34,4); put(afp+0x3c,1)
-        put(afp+0xc0,0); put(afp+0x10c,0); put(afp+0x110,0xffffffff)
         if 3<=afi<=11:u.mem_write(afp+0xd,bytes([12]))
       for lfi,ldur in ((12,3),(13,3)):
        lfp=call(0x448500,p,jm,lfi)
@@ -2722,8 +2721,10 @@ if __name__=='__main__':
        u.mem_write(mtbl+8*12,bytes(u.mem_read(mtbl+72*12,12)))
        u.mem_write(mtbl+9*12,bytes(u.mem_read(mtbl+72*12,12)))
        # Native Double Jump: Forward (mot 38 @ off65+6..+14) & Neutral (mot 39 @ off65+15..+23)
+       # Copy Jump 1's auto anti-air proximity boxes & events (mot 35/36 f03..f07) onto Double Jump
+       # f01..f05 so Bongun's auto anti-air Flying Dropkick works on BOTH Jump 1 AND Double Jump!
        f35_1_raw=bytes(u.mem_read(fp35,300)) if fp35 else f17_raw
-       for djm,base_o,dvx in ((38,off65+6,800),(39,off65+15,0)):
+       for djm,base_o,dvx,ev0,bi0 in ((38,off65+6,800,20,240),(39,off65+15,0,24,263)):
         _wframe(ftbl+base_o*300,f35_1_raw,115,2,(1,0,0),vx=dvx,vy=-3300,f28=0xf,f34=4,f3c=0)
         u.mem_write(ftbl+base_o*300+0x30,struct.pack('<2h',0,148))
         _wframe(ftbl+(base_o+1)*300,f17_raw,118,3,(1,0,7),f28=0,f34=4,f3c=1)
@@ -2734,6 +2735,11 @@ if __name__=='__main__':
         _wframe(ftbl+(base_o+6)*300,f17_raw,125,3,(2,5,7),f28=0,f34=4,f3c=1)
         _wframe(ftbl+(base_o+7)*300,f17_raw,126,3,(1,0,0),f28=0xf,f34=1,f3c=0)
         _wframe(ftbl+(base_o+8)*300,f17_raw,131,2,(0,0,0),f28=0xf,f34=1,f3c=1)
+        for pk in range(5):
+         pfp=ftbl+(base_o+1+pk)*300
+         put(pfp+0xc0,ev0+pk if pk<4 else 0)
+         put(pfp+0x10c,1)
+         put(pfp+0x110,bi0+2*pk)
         put(mtbl+djm*12,9,0,base_o)
       # Move Talisman Strike (original mot 3 f06..f17) into dedicated skill slot 81, and point mot 3
       # (Forward 4/6+X and X>X follow-up) to mot 2's forward heavy palm half (off2+9, 16f) — distinct
@@ -3220,6 +3226,26 @@ if __name__=='__main__':
      else:
       _bongun_xx_buf[s]=False
      _bongun_x_prev[s]=x_now
+     # - Bongun Double Jump auto anti-air: mirror Jump 1's authentic proximity detection box
+     #   (btbl[240..248]: dx in [-10..160], dy in [-135..55]) onto Double Jump (mot 38/39 f01..f05)
+     #   so Flying Dropkick (mot 68) auto-triggers on BOTH Jump 1 AND Double Jump!
+     if not locked and act in (38,39) and 1<=frm<=6:
+      px=signed32(read(p+0x98)[0]); py_aa=signed32(read(p+0x9c)[0])
+      fl=bool(u.mem_read(p+0x54c,1)[0])
+      pset_aa={q for q in ps if q}
+      ep_aa=read(0x22e84ec+0x974)[0]; seen_aa=set()
+      while ep_aa and ep_aa not in seen_aa:
+       seen_aa.add(ep_aa)
+       if ep_aa not in pset_aa and (read(ep_aa+0x28)[0]&0x12)==0x12:
+        st_e=read(ep_aa+0x814)[0]
+        if st_e and signed32(read(st_e+0x18)[0])>0:
+         ex=signed32(read(ep_aa+0x98)[0]); ey=signed32(read(ep_aa+0x9c)[0])
+         dx=(px-ex) if fl else (ex-px)
+         dy=ey-py_aa
+         if -10<=dx<=160 and -135<=dy<=55:
+          u.mem_write(p+0x60,bytes([68,0]));put(p+0x6c,0)
+          act=68;frm=0;break
+       ep_aa=read(ep_aa+4)[0]
     # - Safety net: if any hitstun/air-guard/transition ever leaves y < 0 in a grounded state or with
     #   zeroed gravity (vy==0 and ay==0), restore gravity so neither character can EVER float or
     #   air-walk or sky-climb with Guard+Jump+Up!
